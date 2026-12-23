@@ -376,6 +376,20 @@ export default function App() {
     navigate({ type: 'lobby' })
   }
 
+  const startLiveVirtualFarkle = (players, settings) => {
+    setNewGameId(null)
+    const { piggyback = true, ...farkleRules } = settings || {}
+    setPendingLobbyCreate({
+      gameId: 'farkle',
+      players: players.map((p) => ({ id: p.id, name: p.name })),
+      settings: farkleRules,
+      virtualDice: true,
+      piggyback: piggyback !== false,
+      publishToScorebook: true,
+    })
+    navigate({ type: 'lobby' })
+  }
+
   const startLocalDemo = () => {
     setNewGameId(null)
     setPendingLobbyCreate({
@@ -727,6 +741,8 @@ export default function App() {
         roster={state.roster}
         onAddToRoster={addToRoster}
         onSaveToScorebook={publishLobbyGame}
+        onStartLive={startLiveVirtualFarkle}
+        onJoinLive={(code) => navigate({ type: 'lobby', code })}
         onBack={closeGame}
       />
     )

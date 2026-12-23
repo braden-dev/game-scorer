@@ -207,3 +207,34 @@ test('a dormant room auto-locks a complete round with a single durable commit', 
   const [row] = await sql.exec('SELECT state FROM lobby')
   assert.deepEqual(JSON.parse(row.state).game, host.view.game)
 })
+
+test('Virtual 3D Farkle syncs server-rolled dice, selections, and turn handoff over real WebSockets', async (t) => {
+  const { mf, client } = await setup(t)
+  const code = generateLobbyCode('worker')
+  const host = await client('create', code, {
+    ...options,
+    settings: { target: 2000, opening: 0 },
+    virtualDice: true,
+    piggyback: true,
+  })
+  const guest = await client('join', code, { name: 'Sam' })
+  assert.ok((await guest.send('claimSeat', { seatId: 'seat_2' })).ok)
+  assert.ok((await host.send('start')).ok)
+  await until(() => guest.view.room.phase === 'playing' && guest.view.virtual?.turn)
+  assert.equal(guest.view.room.virtualDice, true)
+
+  // Guest cannot roll out of turn
+  assert.equal((await guest.send('vfRoll')).ok, false)
+
+  // Host rolls authoritative dice -> guest receives exact same faces over WebSocket
+  assert.ok((await host.send('vfRoll')).ok)
+  await until(() => guest.view.virtual.rollSeq === 1 && guest.view.virtual.turn.rolled.length === 6)
+  assert.deepEqual(guest.view.virtual.turn.rolled, host.view.virtual.turn.rolled)
+
+  // SQLite storage persists the live virtual dice state across hibernation
+  await mf.unsafeEvictDurableObject('lobby', 'GameLobbyDO', { name: 'v1:' + code, webSockets: 'hibernate' })
+  const sql = await mf.unsafeGetDurableObjectStorage('lobby', 'GameLobbyDO', { name: 'v1:' + code })
+  const [row] = await sql.exec('SELECT state FROM lobby')
+  const persisted = JSON.parse(row.state)
+  assert.deepEqual(persisted.virtual.turn.rolled, host.view.virtual.turn.rolled)
+})

@@ -9,7 +9,7 @@
 
   .vf-setup-modes {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, 1fr);
     gap: 8px;
   }
   @media (max-width: 460px) {
@@ -255,6 +255,42 @@
   }
   .vf-piggyback-btn {
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--brass) 55%, transparent), 0 8px 20px -10px color-mix(in srgb, var(--brass) 55%, transparent);
+  }
+
+  .vf-live-sub {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .vf-code-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: var(--r-pill);
+    background: color-mix(in srgb, var(--accent) 16%, var(--card));
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+    color: var(--ink);
+    font-size: 11.5px;
+    font-weight: 750;
+    letter-spacing: 0.06em;
+  }
+  .vf-live-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .vf-reactions-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .tv-virtual-farkle {
+    max-width: 960px;
+    margin: 0 auto;
   }
   .vf-mini-die {
     width: 22px;

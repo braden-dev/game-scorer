@@ -14,8 +14,10 @@ const ROUND_ACTIONS = new Set([
 ])
 const PUBLIC_ACTIONS = new Set([
   ...ROUND_ACTIONS, 'claimSeat', 'addAndClaimSeat', 'releaseSeat', 'setReady', 'reorderSeats',
-  'setScoringMode', 'setHideUntilLock', 'setQuiet', 'updateSettings', 'start', 'correctRound',
-  'finishGame', 'rematch', 'transferHost', 'react', 'setPublication', 'leave',
+  'setScoringMode', 'setHideUntilLock', 'setQuiet', 'setVirtualDice', 'setPiggyback',
+  'updateSettings', 'start', 'correctRound', 'finishGame', 'rematch', 'transferHost',
+  'react', 'setPublication', 'leave',
+  'vfRoll', 'vfPiggyback', 'vfToggleDie', 'vfSelectDice', 'vfKeepAndRoll', 'vfBank', 'vfContinueFarkle',
 ])
 const EPHEMERAL_ACTIONS = new Set(['broadcastTurn', 'call', 'react', 'nudge'])
 

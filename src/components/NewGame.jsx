@@ -80,7 +80,7 @@ export default function NewGame({ gameId, roster, onCancel, onStart, onAddToRost
             <Dices size={22} style={{ color: 'var(--accent)', flex: 'none' }} aria-hidden="true" />
             <div>
               <strong style={{ display: 'block', fontSize: 14.5 }}>No physical dice?</strong>
-              <span className="muted" style={{ fontSize: 12.5 }}>Play Virtual 3D Farkle right on screen (solo, pass &amp; play, or vs. bots).</span>
+              <span className="muted" style={{ fontSize: 12.5 }}>Play Virtual 3D Farkle — live across phones, pass &amp; play, solo, or vs. bots.</span>
             </div>
           </div>
           <button type="button" className="chip active" onClick={() => navigate({ type: 'play', gameId: 'farkle' })}>

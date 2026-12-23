@@ -93,7 +93,9 @@ export default function LobbyWaiting({ lobby, roster = [], shareUrl, onAddPerson
       <header className="live-head">
         <span className="live-head-glyph" aria-hidden="true"><GameGlyph gameId={def.id} size={34} /></span>
         <div className="live-head-title">
-          <p className="eyebrow">Live table · {transportLabel(lobby.transportKind)}</p>
+          <p className="eyebrow">
+            {room.virtualDice ? 'Live 3D Virtual Farkle' : 'Live table'} · {transportLabel(lobby.transportKind)}
+          </p>
           <h1>{config.displayName}</h1>
         </div>
         <button type="button" className="icon-btn" onClick={() => { runAction(actions.leave); onExit?.() }} aria-label="Leave table">
@@ -174,19 +176,35 @@ export default function LobbyWaiting({ lobby, roster = [], shareUrl, onAddPerson
       {isHost ? (
         <section className="panel lobby-host">
           <h2 className="section-title">Table rules <small>only the host can change these</small></h2>
-          <div className="setting-row">
-            <span className="setting-label">Who enters scores</span>
-            <Segmented
-              label="Who enters scores"
-              value={room.scoringMode}
-              onChange={(mode) => runAction(actions.setScoringMode, mode)}
-              options={SCORING_OPTIONS}
-            />
-            <p className="hint">{SCORING_HINTS[room.scoringMode] ?? ''}</p>
-          </div>
-          <Toggle checked={Boolean(room.hideUntilLock)} onChange={(value) => runAction(actions.setHideUntilLock, value)}>
-            Hide scores until the round locks
-          </Toggle>
+          {room.gameId === 'farkle' && (
+            <>
+              <Toggle checked={Boolean(room.virtualDice)} onChange={(value) => runAction(actions.setVirtualDice, value)}>
+                Virtual 3D Dice (everyone rolls &amp; watches live on their phones)
+              </Toggle>
+              {room.virtualDice && (
+                <Toggle checked={room.piggyback !== false} onChange={(value) => runAction(actions.setPiggyback, value)}>
+                  Allow piggybacking (roll previous player’s remaining dice if on the board)
+                </Toggle>
+              )}
+            </>
+          )}
+          {!room.virtualDice && (
+            <>
+              <div className="setting-row">
+                <span className="setting-label">Who enters scores</span>
+                <Segmented
+                  label="Who enters scores"
+                  value={room.scoringMode}
+                  onChange={(mode) => runAction(actions.setScoringMode, mode)}
+                  options={SCORING_OPTIONS}
+                />
+                <p className="hint">{SCORING_HINTS[room.scoringMode] ?? ''}</p>
+              </div>
+              <Toggle checked={Boolean(room.hideUntilLock)} onChange={(value) => runAction(actions.setHideUntilLock, value)}>
+                Hide scores until the round locks
+              </Toggle>
+            </>
+          )}
           <Toggle checked={Boolean(room.quiet)} onChange={(value) => runAction(actions.setQuiet, value)}>
             Quiet table (no sounds or floating reactions)
           </Toggle>
@@ -194,8 +212,14 @@ export default function LobbyWaiting({ lobby, roster = [], shareUrl, onAddPerson
       ) : (
         <section className="panel lobby-rules">
           <p className="hint">
-            {SCORING_HINTS[room.scoringMode] ?? ''}
-            {room.hideUntilLock ? ' Scores stay hidden until each round locks.' : ''}
+            {room.virtualDice
+              ? `Virtual 3D Farkle — everyone watches and rolls 3D dice from their own phone on their turn.${room.piggyback !== false ? ' Piggybacking is on.' : ''}`
+              : (
+                <>
+                  {SCORING_HINTS[room.scoringMode] ?? ''}
+                  {room.hideUntilLock ? ' Scores stay hidden until each round locks.' : ''}
+                </>
+              )}
           </p>
         </section>
       )}

@@ -19,6 +19,8 @@ import {
   toScorebookGame,
 } from '../src/games/virtualFarkleEngine.js'
 import { readRoute, hrefForRoute } from '../src/lib/router.js'
+import { createLobbyState, joinLobby, reduceLobby, snapshotForMember } from '../src/lib/lobby/reducer.js'
+import { makeCommand } from '../src/lib/lobby/protocol.js'
 
 function fixedRng(faces) {
   let i = 0
@@ -233,4 +235,91 @@ test('piggyback house rule toggle disables offers and bots evaluate piggyback by
   })
   rexGame = commitVirtualTurn(rexGame, { points: 1500, diceRemaining: 1 })
   assert.equal(chooseBotPiggyback(rexGame), true)
+})
+
+test('live multiplayer Virtual Farkle lobby enforces turn ownership, syncs dice & piggybacks, and finishes to scorebook', () => {
+  let state = createLobbyState({
+    roomId: 'rm_vf1',
+    code: 'STUV23',
+    hostMemberId: 'mem_host',
+    hostPersonId: 'p_alice',
+    gameId: 'farkle',
+    virtualDice: true,
+    piggyback: true,
+    settings: { target: 1000, opening: 0 },
+    players: [
+      { id: 'p_alice', name: 'Alice' },
+      { id: 'p_bob', name: 'Bob' },
+    ],
+    publishToScorebook: true,
+    now: 1000,
+  })
+  state = joinLobby(state, { memberId: 'mem_bob', name: 'Bob' })
+
+  const run = (memberId, type, payload = {}, rng = null) => {
+    const view = snapshotForMember(state, memberId)
+    const res = reduceLobby(state, makeCommand(view, type, payload), { memberId, now: Date.now(), rng })
+    if (res.ok) state = res.state
+    return res
+  }
+
+  // Bob claims seat_2, host starts game
+  assert.equal(run('mem_bob', 'claimSeat', { seatId: 'seat_2' }).ok, true)
+  assert.equal(run('mem_host', 'start').ok, true)
+  assert.equal(state.room.phase, 'playing')
+  assert.equal(state.room.virtualDice, true)
+  assert.ok(state.virtual)
+
+  // Bob cannot roll on Alice's turn
+  const outOfTurn = run('mem_bob', 'vfRoll')
+  assert.equal(outOfTurn.ok, false)
+  assert.equal(outOfTurn.code, 'forbidden')
+
+  // Alice rolls [1, 1, 1, 2, 3, 4] (1,000 -> crosses target, triggers Final Round!)
+  // Wait: first test a 600 roll so Bob can piggyback with 3 remaining dice!
+  assert.equal(run('mem_host', 'vfRoll', {}, fixedRng([6, 6, 6, 2, 3, 4])).ok, true)
+  assert.deepEqual(state.virtual.turn.rolled, [6, 6, 6, 2, 3, 4])
+  assert.equal(run('mem_host', 'vfSelectDice', { indices: [0, 1, 2] }).ok, true)
+  assert.equal(run('mem_host', 'vfBank').ok, true)
+
+  assert.equal(state.virtual.game.players[0].total, 600)
+  assert.equal(state.virtual.game.piggybackOffer.points, 600)
+  assert.equal(state.virtual.game.piggybackOffer.diceRemaining, 3)
+
+  // Both members see the exact same virtual state in their snapshots
+  const bobView = snapshotForMember(state, 'mem_bob')
+  assert.equal(bobView.virtual.game.currentPlayerIndex, 1)
+  assert.equal(bobView.virtual.game.piggybackOffer.points, 600)
+
+  // Bob piggybacks on Alice's 600 using her 3 remaining dice -> rolls [5, 5, 5] (+500 = 1,100 -> Hot Dice!)
+  assert.equal(run('mem_bob', 'vfPiggyback', {}, fixedRng([5, 5, 5])).ok, true)
+  assert.equal(state.virtual.turn.rolled.length, 3)
+  assert.equal(state.virtual.turn.turnPoints, 600)
+  assert.equal(state.virtual.turn.piggyback.fromPlayerName, 'Alice')
+
+  // Bob selects all 3 fives and banks 1,100 -> triggers Final Round (1 player left: Alice!)
+  assert.equal(run('mem_bob', 'vfSelectDice', { indices: [0, 1, 2] }).ok, true)
+  assert.equal(run('mem_bob', 'vfBank').ok, true)
+  assert.equal(state.virtual.game.players[1].total, 1100)
+  assert.equal(state.virtual.game.finalRoundTriggeredBy, 'p_bob')
+  assert.equal(state.game.rounds.length, 1)
+  assert.equal(state.game.rounds[0].entries.p_alice.score, '600')
+  assert.equal(state.game.rounds[0].entries.p_bob.score, '1100')
+
+  // Alice Farkles on her final turn and advances -> Bob wins, room phase becomes FINISHED!
+  assert.equal(run('mem_host', 'vfRoll', {}, fixedRng([2, 3, 4, 6, 2, 3])).ok, true)
+  assert.equal(state.virtual.turn.phase, 'farkled')
+  const finishRes = run('mem_host', 'vfContinueFarkle')
+  assert.equal(finishRes.ok, true)
+  assert.equal(state.room.phase, 'finished')
+  assert.equal(state.virtual.game.finished, true)
+  assert.deepEqual(state.virtual.game.winnerIds, ['p_bob'])
+  assert.equal(state.game.rounds.length, 2)
+  assert.ok(state.game.finishedAt)
+  assert.ok(finishRes.events.some((e) => e.type === 'game-finished'))
+
+  // Rematch resets virtual state cleanly back to waiting
+  assert.equal(run('mem_host', 'rematch').ok, true)
+  assert.equal(state.room.phase, 'waiting')
+  assert.equal(state.virtual, null)
 })

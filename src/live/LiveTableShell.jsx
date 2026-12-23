@@ -1,6 +1,7 @@
 import { LogOut, RefreshCw } from 'lucide-react'
 import ConnectionBanner from './ConnectionBanner.jsx'
 import LiveTableView from './LiveTableView.jsx'
+import LiveVirtualFarkleView from './LiveVirtualFarkleView.jsx'
 import LobbyWaiting, { runAction } from './LobbyWaiting.jsx'
 import TvSpectatorView from './TvSpectatorView.jsx'
 import { buildJoinUrl } from './links.js'
@@ -54,11 +55,25 @@ export default function LiveTableShell({ lobby, roster = [], view, shareUrl, onE
   const url = shareUrl || buildJoinUrl(room.code)
   const exit = () => onExit?.()
 
-  if (wantsTv(view)) {
-    return <TvSpectatorView lobby={lobby} shareUrl={url.replace(/[?&]view=tv\b/, "")} onExit={onExit ? exit : undefined} />
-  }
   if (room.phase === 'waiting') {
+    if (wantsTv(view)) {
+      return <TvSpectatorView lobby={lobby} shareUrl={url.replace(/[?&]view=tv\b/, '')} onExit={onExit ? exit : undefined} />
+    }
     return <LobbyWaiting lobby={lobby} roster={roster} shareUrl={url} onAddPerson={onAddPerson} onExit={exit} />
+  }
+  if (room.virtualDice && room.gameId === 'farkle' && lobby.virtual) {
+    return (
+      <LiveVirtualFarkleView
+        key={room.matchId ?? room.roomId}
+        lobby={lobby}
+        shareUrl={url.replace(/[?&]view=tv\b/, '')}
+        tv={wantsTv(view)}
+        onExit={onExit ? exit : undefined}
+      />
+    )
+  }
+  if (wantsTv(view)) {
+    return <TvSpectatorView lobby={lobby} shareUrl={url.replace(/[?&]view=tv\b/, '')} onExit={onExit ? exit : undefined} />
   }
   return <LiveTableView key={room.matchId ?? room.roomId} lobby={lobby} roster={roster} shareUrl={url} onExit={exit} />
 }

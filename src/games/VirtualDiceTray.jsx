@@ -47,12 +47,16 @@ export function VirtualDiceTray({
   playerName = 'You',
   onBoard = true,
   isBot = false,
+  readOnly = false,
   botActionNote = null,
   turn,
   setTurn,
   rolling,
+  rollKey = null,
   piggybackInfo = null,
   onPiggybackRoll = null,
+  onToggleDie = null,
+  onSelectIndices = null,
   onTriggerRoll,
   onKeepAndRoll,
   onBank,
@@ -62,6 +66,7 @@ export function VirtualDiceTray({
   compact = false,
 }) {
   const [use3D, setUse3D] = useState(() => !isReducedMotion())
+  const lockedView = isBot || readOnly
 
   const evalResult = useMemo(
     () => evaluateRollSelection(turn.rolled, turn.selected, settings),
@@ -75,27 +80,29 @@ export function VirtualDiceTray({
   const opening = settings.opening ?? 500
   const belowOpening = !onBoard && opening > 0 && totalIfBanked < opening
   const mustRollFirst = Boolean(turn.piggyback && turn.rollNumber === 0)
-  const canBank = !isBot && !rolling && !mustRollFirst && totalIfBanked > 0
+  const canBank = !lockedView && !rolling && !mustRollFirst && totalIfBanked > 0
     && (turn.phase === 'ready' || (turn.phase === 'rolled' && evalResult.validSelection))
-  const showPiggybackOffer = !isBot && !rolling && turn.phase === 'ready' && turn.rollNumber === 0
+  const showPiggybackOffer = !lockedView && !rolling && turn.phase === 'ready' && turn.rollNumber === 0
     && !turn.piggyback && Boolean(piggybackInfo?.eligible && piggybackInfo?.offer && onPiggybackRoll)
   const piggybackRisk = showPiggybackOffer
     ? bustProbability(piggybackInfo.offer.diceRemaining, settings)
     : null
 
   const handleToggleDie = (idx) => {
-    if (isBot || rolling || turn.phase !== 'rolled') return
+    if (lockedView || rolling || turn.phase !== 'rolled') return
     const isSelected = turn.selected.includes(idx)
     playSound(isSelected ? 'flick' : 'clack')
     buzz('die')
-    setTurn((prev) => toggleTurnDie(prev, idx))
+    if (onToggleDie) onToggleDie(idx)
+    else setTurn?.((prev) => toggleTurnDie(prev, idx))
   }
 
   const selectAllScoring = () => {
-    if (isBot || rolling || turn.phase !== 'rolled' || !evalResult.bestAutoIndices.length) return
+    if (lockedView || rolling || turn.phase !== 'rolled' || !evalResult.bestAutoIndices.length) return
     playSound('clack')
     buzz('die')
-    setTurn((prev) => ({ ...prev, selected: evalResult.bestAutoIndices }))
+    if (onSelectIndices) onSelectIndices(evalResult.bestAutoIndices)
+    else setTurn?.((prev) => ({ ...prev, selected: evalResult.bestAutoIndices }))
   }
 
   return (
@@ -152,10 +159,10 @@ export function VirtualDiceTray({
             faces={turn.rolled}
             diceAvailable={turn.diceAvailable}
             phase={rolling ? 'rolling' : turn.phase}
-            rollNumber={turn.rollNumber}
+            rollNumber={rollKey ?? turn.rollNumber}
             selected={turn.selected}
             moment={moment}
-            disabled={isBot || rolling}
+            disabled={lockedView || rolling}
             compact={compact}
             onToggleDie={handleToggleDie}
             onSwipeRoll={onTriggerRoll}
@@ -168,11 +175,11 @@ export function VirtualDiceTray({
                 const isSelected = turn.selected.includes(idx)
                 return (
                   <button
-                    key={`${turn.rollNumber}-pill-${idx}`}
+                    key={`${rollKey ?? turn.rollNumber}-pill-${idx}`}
                     type="button"
                     className={`vf-pill-die${isSelected ? ' selected' : ''}${turn.phase === 'farkled' ? ' farkled-die' : ''}`}
                     data-face={face}
-                    disabled={isBot || turn.phase !== 'rolled'}
+                    disabled={lockedView || turn.phase !== 'rolled'}
                     aria-pressed={isSelected}
                     aria-label={`Die ${idx + 1}, showing ${face}${isSelected ? ', selected' : ''}`}
                     onClick={() => handleToggleDie(idx)}
@@ -203,17 +210,17 @@ export function VirtualDiceTray({
           {turn.rolled.length > 0 && turn.rolled.map((face, idx) => {
             const isSelected = turn.selected.includes(idx)
             return (
-              <button
-                key={`${turn.rollNumber}-${idx}`}
-                type="button"
-                className={`vf-die${isSelected ? ' selected' : ''}${rolling ? ' rolling' : ''}${turn.phase === 'farkled' && !rolling ? ' farkled-die' : ''}`}
-                data-face={face}
-                style={{ '--tilt': `${TILTS[idx % TILTS.length]}deg`, animationDelay: `${idx * 28}ms` }}
-                disabled={isBot || rolling || turn.phase !== 'rolled'}
-                aria-pressed={isSelected}
-                aria-label={`Die ${idx + 1}, showing ${face}${isSelected ? ', selected' : ''}`}
-                onClick={() => handleToggleDie(idx)}
-              >
+                  <button
+                    key={`${rollKey ?? turn.rollNumber}-${idx}`}
+                    type="button"
+                    className={`vf-die${isSelected ? ' selected' : ''}${rolling ? ' rolling' : ''}${turn.phase === 'farkled' && !rolling ? ' farkled-die' : ''}`}
+                    data-face={face}
+                    style={{ '--tilt': `${TILTS[idx % TILTS.length]}deg`, animationDelay: `${idx * 28}ms` }}
+                    disabled={lockedView || rolling || turn.phase !== 'rolled'}
+                    aria-pressed={isSelected}
+                    aria-label={`Die ${idx + 1}, showing ${face}${isSelected ? ', selected' : ''}`}
+                    onClick={() => handleToggleDie(idx)}
+                  >
                 <DieFace face={face} />
                 {isSelected && <span className="vf-die-badge" aria-hidden="true"><Check size={12} /></span>}
               </button>
@@ -275,14 +282,14 @@ export function VirtualDiceTray({
             </span>
           )}
         </div>
-        {!isBot && !rolling && turn.phase === 'rolled' && evalResult.bestAutoIndices.length > 0 && (
+        {!lockedView && !rolling && turn.phase === 'rolled' && evalResult.bestAutoIndices.length > 0 && (
           <button type="button" className="chip" onClick={selectAllScoring}>
             Select scoring (+{evalResult.rollBest.score.toLocaleString()})
           </button>
         )}
       </div>
 
-      {!isBot && (
+      {!lockedView && (
         <div className="vf-controls">
           {turn.phase === 'ready' && showPiggybackOffer && (
             <>

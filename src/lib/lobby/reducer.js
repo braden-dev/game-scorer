@@ -1,5 +1,15 @@
 import { evaluate, getGameRules, normalizeGameSettings, validGameSettings, YACHT_CATEGORIES } from '../../games/rules/index.js'
 import {
+  applyRollToTurn,
+  commitVirtualTurn,
+  createPiggybackTurn,
+  createTurnState,
+  createVirtualFarkleGame,
+  getPiggybackEligibility,
+  lockSelectedDice,
+  toggleTurnDie,
+} from '../../games/virtualFarkleEngine.js'
+import {
   defaultScoringModeForGame, LIVE_EVENTS, LOBBY_PHASES, normalizeLobbyCode, PUBLICATION_STATES, SCORING_MODES,
 } from './contract.js'
 import {
@@ -87,11 +97,14 @@ export function createLobbyState(options) {
   const { roomId, hostMemberId, gameId, now = 0 } = options
   const code = normalizeLobbyCode(options.code)
   check(code && isId(roomId) && isId(hostMemberId), 'Invalid room identity.')
+  const virtualDice = gameId === 'farkle' ? boolean(options.virtualDice ?? false) : false
+  const piggyback = boolean(options.piggyback ?? true)
   const room = {
     roomId, code, matchId: options.matchId ?? `match_${roomId}_1`,
     phase: WAITING, rev: 1, term: 1, gameId, settings: houseRules(gameId, options.settings ?? {}),
     scoringMode: mode(options.scoringMode ?? defaultScoringModeForGame(gameId)),
     hideUntilLock: boolean(options.hideUntilLock ?? true), quiet: boolean(options.quiet ?? false),
+    virtualDice, piggyback,
     hostMemberId, publishToScorebook: boolean(options.publishToScorebook ?? false),
   }
   check(isId(room.matchId), 'Invalid match id.')
@@ -103,7 +116,7 @@ export function createLobbyState(options) {
   const name = text(options.hostName ?? options.name ?? options.host?.name
     ?? seats.find((seat) => seat.claimedBy)?.name ?? 'Host', 80, 'host name')
   const state = {
-    room, seats, game: newGame(room, now), round: null, turn: null, publication: publicationFor(room),
+    room, seats, game: newGame(room, now), round: null, turn: null, virtual: null, publication: publicationFor(room),
     members: [{ memberId: hostMemberId, name, spectator: false, presence: 'here' }],
     matchNumber: 1, recent: [],
   }
@@ -152,14 +165,14 @@ export function setMemberPresence(state, memberId, presence) {
 }
 
 export function snapshotForMember(state, memberId) {
-  const { room, game, seats, round, turn, publication } = state
+  const { room, game, seats, round, turn, virtual = null, publication } = state
   const member = memberFor(state, memberId)
   const host = memberId === room.hostMemberId
   const mine = ownSeat(state, memberId)
   const view = structuredClone({
     role: host ? 'host' : member.spectator ? 'spectator' : 'player',
     me: { memberId, seatId: mine?.seatId ?? null, name: member.name },
-    room, game, seats, round, turn, publication,
+    room, game, seats, round, turn, virtual, publication,
     spectators: state.members.filter((item) => item.spectator && item.presence !== 'away').length,
   })
   if (view.round && room.hideUntilLock && !host) {
@@ -356,7 +369,50 @@ export function promoteAfterGrace(state) {
   return { state: next, events: [transfer(next, target.memberId)] }
 }
 
-function transition(state, command, memberId, now, events) {
+function requireVirtualTurnActor(state, memberId) {
+  const { room, seats, virtual } = state
+  check(room.virtualDice && room.gameId === 'farkle' && virtual, 'Virtual dice are not active for this room.')
+  check(room.phase === PLAYING && !virtual.game.finished, 'This game has finished.')
+  const activePlayer = virtual.game.players[virtual.game.currentPlayerIndex]
+  const activeSeat = seats.find((seat) => seat.personId === activePlayer?.id)
+  const host = room.hostMemberId === memberId
+  const mine = ownSeat(state, memberId)
+  const ownsActive = Boolean(activeSeat && activeSeat.claimedBy === memberId)
+  const hostCanCover = host && (!activeSeat?.claimedBy || activeSeat.presence === 'away')
+  const openCanAct = room.scoringMode === OPEN && Boolean(mine)
+  check(ownsActive || hostCanCover || openCanAct,
+    `Wait for ${activePlayer?.name || 'the current player'} to finish their turn.`, 'forbidden')
+  return { activePlayer, activeSeat }
+}
+
+function syncVirtualGameToLobby(state, now, events) {
+  const vGame = state.virtual.game
+  state.game.updatedAt = Math.max(now, state.game.updatedAt + 1)
+  state.game.rounds = vGame.rounds.map((r, index) => ({
+    id: `r_${state.room.matchId}_${index + 1}`,
+    entries: structuredClone(r.entries),
+    updatedAt: r.updatedAt || now,
+  }))
+  if (vGame.finished) {
+    state.game.finishedAt ??= state.game.updatedAt
+    state.room.phase = FINISHED
+    state.turn = null
+    state.round = null
+    const standings = [...vGame.players]
+      .sort((a, b) => b.total - a.total)
+      .map((p, i) => ({ id: p.id, name: p.name, total: p.total, rank: i + 1 }))
+    events.push({
+      type: LIVE_EVENTS.GAME_FINISHED,
+      payload: {
+        matchId: state.room.matchId,
+        winnerId: vGame.winnerIds[0] ?? standings[0]?.id ?? null,
+        standings,
+      },
+    })
+  }
+}
+
+function transition(state, command, memberId, now, events, rng) {
   const { room, game, round, seats } = state
   const { type, payload } = command
   const member = memberFor(state, memberId)
@@ -366,7 +422,10 @@ function transition(state, command, memberId, now, events) {
   const playable = () => check(room.phase !== FINISHED, 'This game has finished.')
   const settingsChanged = () => events.push({
     type: LIVE_EVENTS.SETTINGS_CHANGED,
-    payload: { settings: room.settings, scoringMode: room.scoringMode, hideUntilLock: room.hideUntilLock, quiet: room.quiet },
+    payload: {
+      settings: room.settings, scoringMode: room.scoringMode, hideUntilLock: room.hideUntilLock,
+      quiet: room.quiet, virtualDice: room.virtualDice, piggyback: room.piggyback,
+    },
   })
   check(!member.spectator || type === 'leave', 'Spectators cannot change a game.', 'forbidden')
   switch (type) {
@@ -438,14 +497,31 @@ function transition(state, command, memberId, now, events) {
       room.quiet = boolean(payload.quiet)
       settingsChanged()
       break
+    case 'setVirtualDice':
+      requireHost(state, memberId)
+      waiting()
+      check(room.gameId === 'farkle', 'Virtual 3D dice are only available for Farkle.')
+      room.virtualDice = boolean(payload.virtualDice)
+      settingsChanged()
+      break
+    case 'setPiggyback':
+      requireHost(state, memberId)
+      waiting()
+      check(room.gameId === 'farkle', 'Piggybacking is only available for Farkle.')
+      room.piggyback = boolean(payload.piggyback)
+      settingsChanged()
+      break
     case 'updateSettings':
       requireHost(state, memberId)
       playable()
       check(isRecord(payload.settings), 'Enter house rules.')
       room.settings = houseRules(room.gameId, { ...room.settings, ...payload.settings })
       game.settings = { ...room.settings }
+      if (state.virtual?.game) {
+        state.virtual.game.settings = { ...room.settings, piggyback: room.piggyback !== false }
+      }
       settingsChanged()
-      if (room.phase === PLAYING) evaluateMatch(state, now, events)
+      if (room.phase === PLAYING && !room.virtualDice) evaluateMatch(state, now, events)
       break
     case 'start': {
       requireHost(state, memberId)
@@ -454,7 +530,131 @@ function transition(state, command, memberId, now, events) {
       check(seats.length >= def.minPlayers, `This game needs at least ${def.minPlayers} players.`)
       room.phase = PLAYING
       game.createdAt = game.updatedAt = now
-      state.round = nextRound(state)
+      if (room.virtualDice && room.gameId === 'farkle') {
+        const orderedPlayers = [...seats]
+          .sort((a, b) => a.order - b.order)
+          .map((seat) => ({ id: seat.personId, name: seat.name, isBot: false }))
+        state.round = null
+        state.virtual = {
+          game: createVirtualFarkleGame({
+            players: orderedPlayers,
+            settings: { ...room.settings, piggyback: room.piggyback !== false },
+          }),
+          turn: createTurnState(),
+          rollSeq: 0,
+          moment: null,
+        }
+      } else {
+        state.virtual = null
+        state.round = nextRound(state)
+      }
+      break
+    }
+    case 'vfRoll': {
+      requireVirtualTurnActor(state, memberId)
+      const v = state.virtual
+      check(v.turn.phase === 'ready', 'Select scoring dice or end the current roll first.')
+      v.turn = applyRollToTurn(v.turn, v.game.settings, rng)
+      v.rollSeq = (v.rollSeq || 0) + 1
+      v.moment = v.turn.phase === 'farkled'
+        ? { kind: 'farkle', label: 'Farkle!', sub: v.turn.turnPoints ? `−${v.turn.turnPoints.toLocaleString()} lost` : null, seq: v.rollSeq }
+        : null
+      break
+    }
+    case 'vfPiggyback': {
+      requireVirtualTurnActor(state, memberId)
+      const v = state.virtual
+      check(v.turn.phase === 'ready' && v.turn.rollNumber === 0 && !v.turn.piggyback, 'You can only piggyback at the start of your turn.')
+      const eligibility = getPiggybackEligibility(v.game)
+      check(eligibility.eligible && eligibility.offer, 'Piggybacking is not available right now.')
+      const piggyTurn = createPiggybackTurn(eligibility.offer)
+      v.turn = applyRollToTurn(piggyTurn, v.game.settings, rng)
+      v.rollSeq = (v.rollSeq || 0) + 1
+      v.moment = v.turn.phase === 'farkled'
+        ? { kind: 'farkle', label: 'Farkle!', sub: `−${piggyTurn.turnPoints.toLocaleString()} lost`, seq: v.rollSeq }
+        : null
+      break
+    }
+    case 'vfToggleDie': {
+      requireVirtualTurnActor(state, memberId)
+      const v = state.virtual
+      check(v.turn.phase === 'rolled', 'Roll the dice before selecting.')
+      const index = payload.index
+      check(Number.isInteger(index) && index >= 0 && index < v.turn.rolled.length, 'Invalid die index.')
+      v.turn = toggleTurnDie(v.turn, index)
+      break
+    }
+    case 'vfSelectDice': {
+      requireVirtualTurnActor(state, memberId)
+      const v = state.virtual
+      check(v.turn.phase === 'rolled', 'Roll the dice before selecting.')
+      const indices = payload.indices
+      check(Array.isArray(indices) && indices.length <= v.turn.rolled.length, 'Invalid dice selection.')
+      const clean = [...new Set(indices)].filter((i) => Number.isInteger(i) && i >= 0 && i < v.turn.rolled.length).sort((a, b) => a - b)
+      v.turn = { ...v.turn, selected: clean }
+      break
+    }
+    case 'vfKeepAndRoll': {
+      requireVirtualTurnActor(state, memberId)
+      const v = state.virtual
+      const locked = lockSelectedDice(v.turn, v.game.settings)
+      check(locked.ok, locked.error || 'Select at least one scoring die.')
+      v.turn = applyRollToTurn(locked.turn, v.game.settings, rng)
+      v.rollSeq = (v.rollSeq || 0) + 1
+      if (v.turn.phase === 'farkled') {
+        v.moment = { kind: 'farkle', label: 'Farkle!', sub: v.turn.turnPoints ? `−${v.turn.turnPoints.toLocaleString()} lost` : null, seq: v.rollSeq }
+      } else if (locked.hot) {
+        v.moment = { kind: 'hot', label: 'Hot Dice!', sub: `${locked.turn.hotStreak}× · roll all six`, seq: v.rollSeq }
+      } else {
+        v.moment = null
+      }
+      break
+    }
+    case 'vfBank': {
+      requireVirtualTurnActor(state, memberId)
+      const v = state.virtual
+      check(!(v.turn.piggyback && v.turn.rollNumber === 0), 'Roll the piggybacked dice before banking.')
+      let points = v.turn.turnPoints
+      let hotDice = v.turn.hotStreak
+      let diceRemaining = v.turn.diceAvailable
+      let keptFaces = v.turn.keptGroups.at(-1)?.faces || []
+      if (v.turn.phase === 'rolled') {
+        const locked = lockSelectedDice(v.turn, v.game.settings)
+        check(locked.ok, locked.error || 'Select scoring dice before banking.')
+        points = locked.turn.turnPoints
+        hotDice = locked.turn.hotStreak
+        diceRemaining = locked.turn.diceAvailable
+        keptFaces = locked.turn.keptGroups.at(-1)?.faces || []
+      } else {
+        check(v.turn.phase === 'ready' && points > 0, 'Score points before banking.')
+      }
+      v.game = commitVirtualTurn(v.game, {
+        points,
+        hotDice,
+        farkled: false,
+        diceRemaining,
+        keptFaces,
+        piggybackedFrom: v.turn.piggyback?.fromPlayerName || null,
+      })
+      v.turn = createTurnState()
+      v.rollSeq = (v.rollSeq || 0) + 1
+      v.moment = { kind: 'bank', label: 'Banked', sub: `+${points.toLocaleString()}`, seq: v.rollSeq }
+      syncVirtualGameToLobby(state, now, events)
+      break
+    }
+    case 'vfContinueFarkle': {
+      requireVirtualTurnActor(state, memberId)
+      const v = state.virtual
+      check(v.turn.phase === 'farkled', 'No Farkle to advance from.')
+      v.game = commitVirtualTurn(v.game, {
+        points: 0,
+        hotDice: v.turn.hotStreak,
+        farkled: true,
+        piggybackedFrom: v.turn.piggyback?.fromPlayerName || null,
+      })
+      v.turn = createTurnState()
+      v.moment = null
+      syncVirtualGameToLobby(state, now, events)
       break
     }
     case 'setEditing':
@@ -520,6 +720,7 @@ function transition(state, command, memberId, now, events) {
       state.game = newGame(room, now)
       state.round = null
       state.turn = null
+      state.virtual = null
       state.publication = publicationFor(room)
       for (const seat of seats) seat.ready = false
       updatePlayers(state)
@@ -544,7 +745,7 @@ function transition(state, command, memberId, now, events) {
 }
 
 /** Apply exactly one authenticated command. A rejection never mutates the input. */
-export function reduceLobby(state, command, { memberId, now = 0 } = {}) {
+export function reduceLobby(state, command, { memberId, now = 0, rng = null } = {}) {
   try {
     const member = memberFor(state, memberId)
     const key = memberId + ':' + command?.id
@@ -558,7 +759,7 @@ export function reduceLobby(state, command, { memberId, now = 0 } = {}) {
     const next = structuredClone(state)
     const events = []
     next.room.rev++
-    transition(next, command, memberId, now, events)
+    transition(next, command, memberId, now, events, rng)
     next.recent = [...next.recent.slice(-127), key]
     check(byteSize(next) <= MAX_ROOM_BYTES, 'This room is full. Finish the current game.', 'full')
     return { ok: true, state: next, events }

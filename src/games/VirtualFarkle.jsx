@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowLeft, Check, CircleHelp, Crown, Dices, Play, RotateCcw,
+  ArrowLeft, Check, CircleHelp, Crown, Dices, Play, Radio, RotateCcw,
   Sparkles, Trophy, Users, Volume2, VolumeX,
 } from '../ui/icons.js'
 import { GameGlyph } from '../ui/glyphs/index.jsx'
@@ -11,6 +11,7 @@ import PlayerChip from '../components/PlayerChip.jsx'
 import VictoryStage from '../components/VictoryStage.jsx'
 import { SettingsForm } from '../components/fields.jsx'
 import { filterPeople } from '../components/People.jsx'
+import JoinTableModal from '../live/JoinTableModal.jsx'
 import farkleDef from './farkle.jsx'
 import { VirtualDiceTray } from './VirtualDiceTray.jsx'
 import {
@@ -44,14 +45,22 @@ const VIRTUAL_SETTINGS_FIELDS = [
 /**
  * Full standalone Virtual Farkle screen: Solo, Pass & Play, or Vs. AI Bots.
  */
-export default function VirtualFarkle({ roster = [], onAddToRoster, onSaveToScorebook, onBack }) {
+export default function VirtualFarkle({
+  roster = [],
+  onAddToRoster,
+  onSaveToScorebook,
+  onStartLive,
+  onJoinLive,
+  onBack,
+}) {
   const activeRoster = useMemo(() => filterPeople(roster), [roster])
-  const [mode, setMode] = useState('bots') // 'solo' | 'bots' | 'pass'
+  const [mode, setMode] = useState(onStartLive ? 'live' : 'bots') // 'live' | 'pass' | 'bots' | 'solo'
   const [selectedIds, setSelectedIds] = useState(() => (activeRoster[0] ? [activeRoster[0].id] : []))
   const [selectedBotIds, setSelectedBotIds] = useState(['bot_ben'])
   const [guestName, setGuestName] = useState('')
   const [settings, setSettings] = useState({ ...DEFAULT_VIRTUAL_SETTINGS })
   const [showSettings, setShowSettings] = useState(false)
+  const [joinOpen, setJoinOpen] = useState(false)
 
   const [game, setGame] = useState(null)
   const [turn, setTurn] = useState(() => createTurnState())
@@ -113,6 +122,9 @@ export default function VirtualFarkle({ roster = [], onAddToRoster, onSaveToScor
     if (mode === 'solo') {
       return [humans[0] || { id: 'p_solo', name: 'You', isBot: false }]
     }
+    if (mode === 'live') {
+      return humans.length ? humans : [{ id: `p_host_${Date.now().toString(36)}`, name: 'Host', isBot: false }]
+    }
     if (mode === 'bots') {
       const bots = BOT_PROFILES.filter((b) => selectedBotIds.includes(b.id))
       const humanSeat = humans.length ? humans : [{ id: 'p_you', name: 'You', isBot: false }]
@@ -125,6 +137,12 @@ export default function VirtualFarkle({ roster = [], onAddToRoster, onSaveToScor
   const startVirtualMatch = () => {
     const players = buildSetupPlayers()
     if (!players.length) return
+    if (mode === 'live' && onStartLive) {
+      playSound('knock')
+      buzz('tap')
+      onStartLive(players, settings)
+      return
+    }
     clearTimers()
     playSound('knock')
     buzz('tap')
@@ -357,7 +375,7 @@ export default function VirtualFarkle({ roster = [], onAddToRoster, onSaveToScor
           <span className="newgame-glyph" aria-hidden="true"><GameGlyph gameId="farkle" size={34} /></span>
           <div>
             <h1>Virtual Farkle</h1>
-            <p className="view-sub">Roll real physics dice right on the felt — solo, pass &amp; play, or vs. bots.</p>
+            <p className="view-sub">Roll real 3D physics dice on the felt — live across phones, pass &amp; play, solo, or vs. bots.</p>
           </div>
           <div className="head-actions">
             <button type="button" className="icon-btn" onClick={() => setShowRules(true)} aria-label="Rules">
@@ -369,16 +387,18 @@ export default function VirtualFarkle({ roster = [], onAddToRoster, onSaveToScor
         <section className="panel">
           <h2 className="section-title" style={{ marginTop: 0 }}>Game mode</h2>
           <div className="vf-setup-modes" role="radiogroup" aria-label="Virtual Farkle mode">
-            <button
-              type="button"
-              role="radio"
-              aria-checked={mode === 'bots'}
-              className={`vf-mode-card${mode === 'bots' ? ' active' : ''}`}
-              onClick={() => setMode('bots')}
-            >
-              <strong><Sparkles size={15} aria-hidden="true" /> Vs. Bots</strong>
-              <span>Play against smart AI opponents</span>
-            </button>
+            {onStartLive && (
+              <button
+                type="button"
+                role="radio"
+                aria-checked={mode === 'live'}
+                className={`vf-mode-card${mode === 'live' ? ' active' : ''}`}
+                onClick={() => setMode('live')}
+              >
+                <strong><Radio size={15} aria-hidden="true" /> Live Table</strong>
+                <span>Host a room — friends join &amp; roll on their own phones</span>
+              </button>
+            )}
             <button
               type="button"
               role="radio"
@@ -388,6 +408,16 @@ export default function VirtualFarkle({ roster = [], onAddToRoster, onSaveToScor
             >
               <strong><Users size={15} aria-hidden="true" /> Pass &amp; Play</strong>
               <span>2–8 friends sharing one screen</span>
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={mode === 'bots'}
+              className={`vf-mode-card${mode === 'bots' ? ' active' : ''}`}
+              onClick={() => setMode('bots')}
+            >
+              <strong><Sparkles size={15} aria-hidden="true" /> Vs. Bots</strong>
+              <span>Play against smart AI opponents</span>
             </button>
             <button
               type="button"
@@ -402,8 +432,19 @@ export default function VirtualFarkle({ roster = [], onAddToRoster, onSaveToScor
           </div>
 
           <h2 className="section-title">
-            {mode === 'solo' ? 'Your player' : mode === 'bots' ? 'Human player(s)' : 'Players'}
+            {mode === 'live'
+              ? 'Host & optional pre-seated players'
+              : mode === 'solo'
+                ? 'Your player'
+                : mode === 'bots'
+                  ? 'Human player(s)'
+                  : 'Players'}
           </h2>
+          {mode === 'live' && (
+            <p className="hint" style={{ marginTop: -4, marginBottom: 8 }}>
+              Pick yourself first (friends can scan the QR or enter the room code to sit down from their phones).
+            </p>
+          )}
           {activeRoster.length > 0 && (
             <div className="roster" style={{ marginBottom: 10 }}>
               {activeRoster.slice(0, 14).map((person, index) => {
@@ -485,8 +526,32 @@ export default function VirtualFarkle({ roster = [], onAddToRoster, onSaveToScor
           disabled={!canStart}
           onClick={startVirtualMatch}
         >
-          <Play size={18} aria-hidden="true" /> Roll the dice · Start ({setupPlayers.length} {setupPlayers.length === 1 ? 'player' : 'players'})
+          {mode === 'live' ? (
+            <><Radio size={18} aria-hidden="true" /> Host Live Virtual Farkle</>
+          ) : (
+            <><Play size={18} aria-hidden="true" /> Roll the dice · Start ({setupPlayers.length} {setupPlayers.length === 1 ? 'player' : 'players'})</>
+          )}
         </button>
+
+        {mode === 'live' && onJoinLive && (
+          <button
+            type="button"
+            className="btn ghost big full"
+            onClick={() => setJoinOpen(true)}
+          >
+            Join a friend’s room with code
+          </button>
+        )}
+
+        {joinOpen && onJoinLive && (
+          <JoinTableModal
+            onClose={() => setJoinOpen(false)}
+            onJoin={(code) => {
+              setJoinOpen(false)
+              onJoinLive(code)
+            }}
+          />
+        )}
 
         {showRules && (
           <Modal title="Farkle rules" onClose={() => setShowRules(false)} wide>

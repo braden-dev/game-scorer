@@ -4,7 +4,7 @@ import { defaultTransportKind, useLobby } from '../lib/lobby/index.js'
 import { hrefForRoute, navigate } from '../lib/router.js'
 import { buzz, playSound } from '../fx/index.js'
 import { GameGlyph } from '../ui/glyphs/index.jsx'
-import { ArrowLeft, Plus, Radio, Users } from '../ui/icons.js'
+import { ArrowLeft, Dices, Plus, Radio, Users } from '../ui/icons.js'
 import PlayerChip from '../components/PlayerChip.jsx'
 import { filterPeople } from '../components/People.jsx'
 import JoinTableModal from './JoinTableModal.jsx'
@@ -25,6 +25,8 @@ export default function LobbyBoundary({
     onPublishGame,
   })
   const [selectedGameId, setSelectedGameId] = useState(pendingCreate?.gameId || 'farkle')
+  const [virtualDice, setVirtualDice] = useState(Boolean(pendingCreate?.virtualDice))
+  const [piggyback, setPiggyback] = useState(pendingCreate?.piggyback !== false)
   const [hostName, setHostName] = useState('')
   const [selectedIds, setSelectedIds] = useState([])
   const [localDemo, setLocalDemo] = useState(() => defaultTransportKind() === 'local')
@@ -45,6 +47,8 @@ export default function LobbyBoundary({
       const result = await lobby.actions.createRoom({
         gameId: def.id,
         settings: spec.settings ?? { ...def.defaultSettings },
+        virtualDice: def.id === 'farkle' ? Boolean(spec.virtualDice) : false,
+        piggyback: spec.piggyback !== false,
         players,
         hostPersonId: host.id,
         hostName: host.name,
@@ -123,6 +127,8 @@ export default function LobbyBoundary({
     }
     void launchRoom({
       gameId: selectedGameId,
+      virtualDice: selectedGameId === 'farkle' && virtualDice,
+      piggyback,
       players,
       transportKind: localDemo ? 'local' : undefined,
       publishToScorebook: !localDemo,
@@ -162,6 +168,33 @@ export default function LobbyBoundary({
             </button>
           ))}
         </div>
+
+        {selectedGameId === 'farkle' && (
+          <>
+            <h2 className="section-title">Dice mode</h2>
+            <div className="filter-chips" role="radiogroup" aria-label="Farkle dice mode">
+              <button
+                type="button"
+                className={`chip${virtualDice ? ' active' : ''}`}
+                onClick={() => { playSound('flick'); buzz('tap'); setVirtualDice(true) }}
+              >
+                <Dices size={15} aria-hidden="true" /> Virtual 3D Dice (on phones)
+              </button>
+              <button
+                type="button"
+                className={`chip${!virtualDice ? ' active' : ''}`}
+                onClick={() => { playSound('flick'); buzz('tap'); setVirtualDice(false) }}
+              >
+                Physical dice (scorekeeper)
+              </button>
+            </div>
+            <p className="hint">
+              {virtualDice
+                ? 'Everyone sees and rolls the same 3D dice live from their own phone (with optional piggybacking).'
+                : 'Roll real dice on your table and enter scores together from everyone’s phones.'}
+            </p>
+          </>
+        )}
 
         <h2 className="section-title">2. Your name &amp; optional seats</h2>
         <div className="add-player" style={{ marginTop: 0 }}>

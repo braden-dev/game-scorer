@@ -37,7 +37,7 @@ function transportFor(kind, options) {
 function emptyView(kind) {
   return {
     status: IDLE, transportKind: kind, role: 'spectator', me: { memberId: '', seatId: null, name: '' },
-    room: null, seats: [], spectators: 0, game: null, round: null, turn: null,
+    room: null, seats: [], spectators: 0, game: null, round: null, turn: null, virtual: null,
     publication: emptyPublication, lastError: null,
   }
 }
@@ -53,7 +53,7 @@ function draftScope(view, seatId = view.me.seatId) {
 function roomOptions(input, defaults) {
   const result = {}
   for (const key of ['gameId', 'settings', 'hostName', 'hostPersonId', 'scoringMode', 'hideUntilLock',
-    'quiet', 'publishToScorebook', 'name', 'personId', 'spectator', 'role', 'view']) {
+    'quiet', 'virtualDice', 'piggyback', 'publishToScorebook', 'name', 'personId', 'spectator', 'role', 'view']) {
     const value = input[key] ?? defaults[key]
     if (value !== undefined) result[key] = value
   }
@@ -275,8 +275,17 @@ export function createLobbySession(initialOptions = {}) {
     setScoringMode: (mode) => send('setScoringMode', { mode }),
     setHideUntilLock: (hide) => send('setHideUntilLock', { hide }),
     setQuiet: (quiet) => send('setQuiet', { quiet }),
+    setVirtualDice: (virtualDice) => send('setVirtualDice', { virtualDice }),
+    setPiggyback: (piggyback) => send('setPiggyback', { piggyback }),
     updateSettings: (settings) => send('updateSettings', { settings }),
     start: () => send('start'),
+    vfRoll: () => send('vfRoll'),
+    vfPiggyback: () => send('vfPiggyback'),
+    vfToggleDie: (index) => send('vfToggleDie', { index }),
+    vfSelectDice: (indices) => send('vfSelectDice', { indices }),
+    vfKeepAndRoll: () => send('vfKeepAndRoll'),
+    vfBank: () => send('vfBank'),
+    vfContinueFarkle: () => send('vfContinueFarkle'),
     setEditing: async (editing, entry) => {
       if (editing && entry) saveDraft(entry)
       await send('setEditing', { editing })
