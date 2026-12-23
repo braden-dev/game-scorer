@@ -6,6 +6,18 @@ import { useInstallPrompt } from './lib/useInstallPrompt.js'
 import { cloudConfigured } from './lib/supabase.js'
 import { clone, loadSyncStore } from './lib/sync.js'
 import { filterRowsAlreadyInCloud, findCloudTombstone, mergeMigrationState, stampMigrationRows, toRemoteRows, toRemoteRowsDelta } from './lib/cloudState.js'
+import {
+  buildMergePeoplePlan,
+  buildRenamePersonPlan,
+  buildRestorePersonPlan,
+  deleteCrew as removeSavedCrew,
+  getArchivedPeople,
+  loadRosterPrefs,
+  saveCrew as persistSavedCrew,
+  saveRosterPrefs,
+  sortRosterForPicker,
+  toggleFavoritePerson,
+} from './lib/roster.js'
 import { useCloudSync } from './lib/useCloudSync.js'
 import { navigate, readRoute, subscribeToRoutes } from './lib/router.js'
 import MotionRoot from './ui/MotionRoot.jsx'
@@ -136,6 +148,8 @@ export default function App() {
   const [showData, setShowData] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [pendingLobbyCreate, setPendingLobbyCreate] = useState(null)
+  const [rosterPrefs, setRosterPrefs] = useState(() => loadRosterPrefs())
+  const [localArchivedPeople, setLocalArchivedPeople] = useState([])
   const stateRef = useRef(state)
   const migrationStartedRef = useRef(false)
   const migrationRetryBlockedRef = useRef(null)
@@ -217,7 +231,9 @@ export default function App() {
       ? restoreExpectedTombstone('rounds', action.round.id, action.gameId, action.deletedAt)
       : action.kind === 'player'
         ? restoreExpectedTombstone('game_players', action.player.id, action.gameId, action.deletedAt)
-        : restoreExpectedTombstone('games', action.game.id, null, action.deletedAt)
+        : action.kind === 'person'
+          ? restoreExpectedTombstone('people', action.person.id, null, action.deletedAt)
+          : restoreExpectedTombstone('games', action.game.id, null, action.deletedAt)
     const restoreVersion = Math.max(
       Date.now(),
       timestampMilliseconds(action.deletedAt) + 1,
@@ -250,8 +266,23 @@ export default function App() {
             roundIds: changedRecordIds(previousGame?.rounds ?? [], nextGame?.rounds ?? [], true),
           }, 'gamePlayers')
         }
-        : (nextState, previousState) => restoreMutation(nextState, previousState, undefined, 'games')
+        : action.kind === 'person'
+          ? (nextState, previousState) => restoreMutation(nextState, previousState, undefined, 'people')
+          : (nextState, previousState) => restoreMutation(nextState, previousState, undefined, 'games')
+    if (action.kind === 'person') {
+      setLocalArchivedPeople((prev) => prev.filter((item) => item.id !== action.person.id))
+    }
     applyMutation((previous) => {
+      if (action.kind === 'person') {
+        const plan = buildRestorePersonPlan(previous, action.person, restoreVersion, {
+          id: action.person.id,
+          name: action.person.name,
+          createdAt: action.person.createdAt,
+          updatedAt: timestampMilliseconds(restoreExpected.updated_at),
+          deletedAt: timestampMilliseconds(restoreExpected.deleted_at),
+        })
+        return plan.ok ? plan.nextState : previous
+      }
       if (action.kind === 'game') {
         if (previous.games.some((game) => game.id === action.game.id)) return previous
         const games = previous.games.slice()
@@ -328,23 +359,127 @@ export default function App() {
     return person
   }
 
-  const removeFromRoster = (id) => applyMutation(
-    (prev) => ({ ...prev, roster: prev.roster.filter((p) => p.id !== id) }),
-    (_nextState, previousState) => {
-      const person = previousState.roster.find((candidate) => candidate.id === id)
-      const personSnapshot = person
-        ? { ...snapshot(person), createdAt: person.createdAt, updatedAt: person.updatedAt }
-        : null
-      return {
-        id: uid('m'),
+  const removeFromRoster = (id) => {
+    const person = stateRef.current.roster.find((candidate) => candidate.id === id)
+    const personSnapshot = person
+      ? { ...snapshot(person), createdAt: person.createdAt, updatedAt: person.updatedAt }
+      : null
+    const deletedAt = nextVersion(Date.now(), person?.updatedAt)
+    const mutationId = uid('m')
+    if (personSnapshot) {
+      setLocalArchivedPeople((prev) => [
+        { ...personSnapshot, updatedAt: deletedAt, deletedAt },
+        ...prev.filter((item) => item.id !== id),
+      ])
+    }
+    const next = applyMutation(
+      (prev) => ({ ...prev, roster: prev.roster.filter((p) => p.id !== id) }),
+      () => ({
+        id: mutationId,
         entity: 'people',
         entityId: id,
         operation: 'softDelete',
-        updatedAt: nextVersion(Date.now(), person?.updatedAt),
+        updatedAt: deletedAt,
         ...(personSnapshot ? { payload: { person: personSnapshot } } : {}),
-      }
-    },
+      }),
+    )
+    if (personSnapshot) {
+      showUndo({
+        kind: 'person',
+        person: personSnapshot,
+        deletedAt,
+        mutationId,
+      })
+    }
+    return next
+  }
+
+  const renamePerson = (personId, newName) => {
+    const plan = buildRenamePersonPlan(stateRef.current, personId, newName, Date.now())
+    if (!plan.ok) return plan
+    applyMutation(() => plan.nextState, stateChangeMutation)
+    return plan
+  }
+
+  const restorePerson = (archivedPerson) => {
+    if (!archivedPerson?.id) return null
+    const store = loadSyncStore()
+    const tombstone = findCloudTombstone(store.reconciledCache, 'people', archivedPerson.id)
+      ?? findCloudTombstone(store.cache, 'people', archivedPerson.id)
+    const plan = buildRestorePersonPlan(stateRef.current, archivedPerson, Date.now(), tombstone)
+    if (!plan.ok) return null
+    const fallbackAt = tombstone?.deletedAt ?? archivedPerson.deletedAt ?? plan.restoreVersion
+    const restoreExpected = restoreExpectedTombstone('people', archivedPerson.id, null, fallbackAt)
+    setLocalArchivedPeople((prev) => prev.filter((item) => item.id !== archivedPerson.id))
+    applyMutation(
+      () => plan.nextState,
+      (nextState, previousState) => ({
+        ...stateChangeMutation(nextState, previousState),
+        operation: 'restore',
+        restore: { people: [restoreExpected] },
+      }),
+    )
+    return plan.restoredPerson
+  }
+
+  const mergePeople = (sourcePersonId, targetPersonId) => {
+    const plan = buildMergePeoplePlan(stateRef.current, sourcePersonId, targetPersonId, Date.now())
+    if (!plan.ok) return plan
+    if (plan.removedPersonSnapshot) {
+      setLocalArchivedPeople((prev) => [
+        { ...plan.removedPersonSnapshot, updatedAt: plan.sourceDeleteVersion, deletedAt: plan.sourceDeleteVersion },
+        ...prev.filter((item) => item.id !== sourcePersonId),
+      ])
+    }
+    applyMutation(
+      () => plan.nextState,
+      (nextState, previousState) => [
+        ...plan.removedMemberships.map((membership) => ({
+          id: uid('m'),
+          entity: 'game_players',
+          entityId: { gameId: membership.gameId, personId: membership.personId },
+          operation: 'softDelete',
+          updatedAt: membership.deletedAt,
+        })),
+        {
+          id: uid('m'),
+          entity: 'people',
+          entityId: sourcePersonId,
+          operation: 'softDelete',
+          updatedAt: plan.sourceDeleteVersion,
+          payload: { person: plan.removedPersonSnapshot },
+        },
+        stateChangeMutation(nextState, previousState),
+      ],
+    )
+    if (rosterPrefs.favoriteIds.includes(sourcePersonId)) {
+      const nextFavs = rosterPrefs.favoriteIds.filter((id) => id !== sourcePersonId)
+      if (!nextFavs.includes(targetPersonId)) nextFavs.unshift(targetPersonId)
+      setRosterPrefs(saveRosterPrefs({ ...rosterPrefs, favoriteIds: nextFavs }))
+    }
+    return plan
+  }
+
+  const handleToggleFavorite = (personId) => {
+    const favoriteIds = toggleFavoritePerson(personId)
+    setRosterPrefs((prev) => ({ ...prev, favoriteIds }))
+  }
+
+  const handleSaveCrew = (crew) => {
+    const crews = persistSavedCrew(crew)
+    setRosterPrefs((prev) => ({ ...prev, crews }))
+  }
+
+  const handleDeleteCrew = (crewId) => {
+    const crews = removeSavedCrew(crewId)
+    setRosterPrefs((prev) => ({ ...prev, crews }))
+  }
+
+  const archivedRoster = getArchivedPeople(
+    { ...state, roster: [...state.roster, ...localArchivedPeople] },
+    loadSyncStore(),
   )
+  const pickerRoster = sortRosterForPicker(state.roster, playableGames, { favoriteIds: rosterPrefs.favoriteIds })
 
   const startGame = (gameId, players, settings) => {
     const game = {
@@ -721,7 +856,11 @@ export default function App() {
       key={undoAction.id}
       message={`${undoAction.kind === 'game'
         ? 'Game deleted.'
-        : undoAction.kind === 'player' ? 'Player removed.' : 'Round deleted.'} Undo is available for 10 seconds.`}
+        : undoAction.kind === 'player'
+          ? 'Player removed.'
+          : undoAction.kind === 'person'
+            ? `${undoAction.person?.name || 'Person'} archived.`
+            : 'Round deleted.'} Undo is available for 10 seconds.`}
       onUndo={undo}
       onExpire={() => expireUndo(undoAction.id)}
     />
@@ -738,7 +877,8 @@ export default function App() {
   if (route.type === 'play') {
     content = (
       <VirtualFarkle
-        roster={state.roster}
+        roster={pickerRoster}
+        crews={rosterPrefs.crews}
         onAddToRoster={addToRoster}
         onSaveToScorebook={publishLobbyGame}
         onStartLive={startLiveVirtualFarkle}
@@ -750,7 +890,8 @@ export default function App() {
     content = (
       <LobbyBoundary
         route={route}
-        roster={state.roster}
+        roster={pickerRoster}
+        crews={rosterPrefs.crews}
         pendingCreate={pendingLobbyCreate}
         onClearPendingCreate={() => setPendingLobbyCreate(null)}
         onPublishGame={publishLobbyGame}
@@ -763,18 +904,25 @@ export default function App() {
       <NewGame
         gameId={currentNewGameId}
         roster={state.roster}
+        archivedRoster={archivedRoster}
+        games={playableGames}
+        crews={rosterPrefs.crews}
+        favoriteIds={rosterPrefs.favoriteIds}
         onCancel={() => { setNewGameId(null); navigate({ type: 'home' }) }}
         onStart={(players, settings) => startGame(currentNewGameId, players, settings)}
         onStartLive={(players, settings) => startLiveGame(currentNewGameId, players, settings)}
         onAddToRoster={addToRoster}
         onRemoveFromRoster={removeFromRoster}
+        onRestorePerson={restorePerson}
+        onSaveCrew={handleSaveCrew}
+        onNavigate={(nextRoute) => { setNewGameId(null); navigate(nextRoute) }}
       />
     )
   } else if (activeGame) {
     content = (
       <GameView
         game={activeGame}
-        roster={state.roster}
+        roster={pickerRoster}
         onUpdate={updateGame}
         onBack={closeGame}
         onRematch={rematch}
@@ -782,9 +930,40 @@ export default function App() {
       />
     )
   } else if (route.type === 'people') {
-    content = <People roster={state.roster} games={playableGames} onNavigate={navigate} onOpenSettings={openSettings} />
+    content = (
+      <People
+        roster={state.roster}
+        archivedRoster={archivedRoster}
+        games={playableGames}
+        crews={rosterPrefs.crews}
+        favoriteIds={rosterPrefs.favoriteIds}
+        onAddPerson={addToRoster}
+        onRestorePerson={restorePerson}
+        onMergePeople={mergePeople}
+        onToggleFavorite={handleToggleFavorite}
+        onSaveCrew={handleSaveCrew}
+        onDeleteCrew={handleDeleteCrew}
+        onNavigate={navigate}
+        onOpenSettings={openSettings}
+      />
+    )
   } else if (route.type === 'person') {
-    content = <PersonPage personId={route.id} roster={state.roster} games={playableGames} onNavigate={navigate} onOpenSettings={openSettings} />
+    content = (
+      <PersonPage
+        personId={route.id}
+        roster={state.roster}
+        archivedRoster={archivedRoster}
+        games={playableGames}
+        isFavorite={rosterPrefs.favoriteIds.includes(route.id)}
+        onToggleFavorite={handleToggleFavorite}
+        onRenamePerson={renamePerson}
+        onArchivePerson={removeFromRoster}
+        onRestorePerson={restorePerson}
+        onMergePeople={mergePeople}
+        onNavigate={navigate}
+        onOpenSettings={openSettings}
+      />
+    )
   } else if (route.type === 'leaderboard') {
     content = <Leaderboard roster={state.roster} games={playableGames} onNavigate={navigate} onOpenSettings={openSettings} />
   } else if (route.type === 'games') {

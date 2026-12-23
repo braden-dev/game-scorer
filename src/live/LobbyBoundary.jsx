@@ -13,6 +13,7 @@ import LiveTableShell from './LiveTableShell.jsx'
 export default function LobbyBoundary({
   route,
   roster = [],
+  crews = [],
   pendingCreate = null,
   onClearPendingCreate,
   onPublishGame,
@@ -206,6 +207,27 @@ export default function LobbyBoundary({
             maxLength={24}
           />
         </div>
+
+        {crews.length > 0 && (
+          <div className="crew-quickbar" aria-label="Saved crews" style={{ marginBottom: 10 }}>
+            {crews.map((crew) => {
+              const members = (crew.memberIds || []).filter((id) => activeRoster.some((p) => p.id === id))
+              if (!members.length) return null
+              return (
+                <button
+                  key={crew.id}
+                  type="button"
+                  className="crew-pill"
+                  onClick={() => { buzz('snap'); setSelectedIds(members) }}
+                >
+                  <Users size={13} aria-hidden="true" />
+                  <span>{crew.name}</span>
+                  <small>{members.length}</small>
+                </button>
+              )
+            })}
+          </div>
+        )}
 
         {activeRoster.length > 0 && (
           <>

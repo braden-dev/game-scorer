@@ -47,6 +47,7 @@ const VIRTUAL_SETTINGS_FIELDS = [
  */
 export default function VirtualFarkle({
   roster = [],
+  crews = [],
   onAddToRoster,
   onSaveToScorebook,
   onStartLive,
@@ -444,6 +445,29 @@ export default function VirtualFarkle({
             <p className="hint" style={{ marginTop: -4, marginBottom: 8 }}>
               Pick yourself first (friends can scan the QR or enter the room code to sit down from their phones).
             </p>
+          )}
+          {crews.length > 0 && mode !== 'solo' && (
+            <div className="crew-quickbar" aria-label="Saved crews" style={{ marginBottom: 10 }}>
+              {crews.map((crew) => {
+                const members = (crew.memberIds || []).filter((id) => activeRoster.some((p) => p.id === id))
+                if (!members.length) return null
+                return (
+                  <button
+                    key={crew.id}
+                    type="button"
+                    className="crew-pill"
+                    onClick={() => {
+                      buzz('snap')
+                      setSelectedIds(members)
+                    }}
+                  >
+                    <Users size={13} aria-hidden="true" />
+                    <span>{crew.name}</span>
+                    <small>{members.length}</small>
+                  </button>
+                )
+              })}
+            </div>
           )}
           {activeRoster.length > 0 && (
             <div className="roster" style={{ marginBottom: 10 }}>

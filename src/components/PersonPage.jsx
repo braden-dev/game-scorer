@@ -416,7 +416,7 @@ export default function PersonPage({
                   Someone is already named <strong>{renameTwin.name}</strong>. If they&rsquo;re the same person, merge below instead so their games stay together.
                 </p>
               )}
-              <p className="manage-copy">Past games will show the new name too.</p>
+              <p className="manage-copy">Updates the roster and active games; all stats stay linked to this player.</p>
             </section>
           )}
 
