@@ -462,6 +462,17 @@ function Rules({ settings }) {
           ))}
         </tbody>
       </table>
+      {s.piggyback && (
+        <>
+          <h4>Piggybacking (High Stakes)</h4>
+          <p>
+            If you are already on the board and the previous player banked points, you may <strong>piggyback</strong> on
+            their banked total by rolling their remaining dice (or all six if they ended on Hot Dice). You must roll and
+            score at least once to claim the carried points — if you Farkle, you score 0 while the previous player keeps
+            what they banked.
+          </p>
+        </>
+      )}
       <h4>Winning</h4>
       <p>
         {s.opening > 0 && <>You must bank {s.opening.toLocaleString()}+ points in a single turn to get on the board. </>}

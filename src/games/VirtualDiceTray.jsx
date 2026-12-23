@@ -51,6 +51,8 @@ export function VirtualDiceTray({
   turn,
   setTurn,
   rolling,
+  piggybackInfo = null,
+  onPiggybackRoll = null,
   onTriggerRoll,
   onKeepAndRoll,
   onBank,
@@ -72,8 +74,14 @@ export function VirtualDiceTray({
   const risk = bustProbability(riskDice, settings)
   const opening = settings.opening ?? 500
   const belowOpening = !onBoard && opening > 0 && totalIfBanked < opening
-  const canBank = !isBot && !rolling && totalIfBanked > 0
+  const mustRollFirst = Boolean(turn.piggyback && turn.rollNumber === 0)
+  const canBank = !isBot && !rolling && !mustRollFirst && totalIfBanked > 0
     && (turn.phase === 'ready' || (turn.phase === 'rolled' && evalResult.validSelection))
+  const showPiggybackOffer = !isBot && !rolling && turn.phase === 'ready' && turn.rollNumber === 0
+    && !turn.piggyback && Boolean(piggybackInfo?.eligible && piggybackInfo?.offer && onPiggybackRoll)
+  const piggybackRisk = showPiggybackOffer
+    ? bustProbability(piggybackInfo.offer.diceRemaining, settings)
+    : null
 
   const handleToggleDie = (idx) => {
     if (isBot || rolling || turn.phase !== 'rolled') return
@@ -99,6 +107,11 @@ export function VirtualDiceTray({
           <span className="vf-turn-who">
             {isBot ? <Sparkles size={13} aria-hidden="true" /> : <Dices size={13} aria-hidden="true" />}
             {playerName === 'You' ? 'Your turn' : `${playerName}\u2019s turn`}
+            {turn.piggyback && (
+              <span className="vf-piggyback-badge" title={`Piggybacking on ${turn.piggyback.fromPlayerName}`}>
+                Piggyback
+              </span>
+            )}
             {turn.hotStreak > 0 && (
               <span className="badge live" style={{ marginLeft: 4 }}>
                 <Flame size={11} aria-hidden="true" /> Hot ×{turn.hotStreak}
@@ -119,10 +132,14 @@ export function VirtualDiceTray({
         <div className="vf-kept-rail" aria-label="Kept dice this turn">
           <span className="vf-kept-label">Kept</span>
           {turn.keptGroups.map((group, gi) => (
-            <span key={gi} className="vf-kept-group">
-              {group.faces.map((f, fi) => (
-                <span key={fi} className="vf-mini-die">{f}</span>
-              ))}
+            <span key={gi} className={`vf-kept-group${group.piggybackFrom ? ' piggyback' : ''}`}>
+              {group.piggybackFrom ? (
+                <span className="vf-kept-piggy-tag">From {group.piggybackFrom}</span>
+              ) : (
+                group.faces.map((f, fi) => (
+                  <span key={fi} className="vf-mini-die">{f}</span>
+                ))
+              )}
               <span>+{group.score.toLocaleString()}</span>
             </span>
           ))}
@@ -237,6 +254,17 @@ export function VirtualDiceTray({
             ) : (
               <span>Tap scoring dice to keep (best in roll: +{evalResult.rollBest.score.toLocaleString()})</span>
             )
+          ) : showPiggybackOffer ? (
+            <span>
+              Piggyback on <strong>{piggybackInfo.offer.playerName}</strong> (+{piggybackInfo.offer.points.toLocaleString()} with{' '}
+              {piggybackInfo.offer.diceRemaining} {piggybackInfo.offer.diceRemaining === 1 ? 'die' : 'dice'},{' '}
+              {formatOdds(piggybackRisk)} bust risk) or roll 6 fresh dice.
+            </span>
+          ) : piggybackInfo?.reason === 'not-on-board' && piggybackInfo.offer && turn.phase === 'ready' && turn.rollNumber === 0 ? (
+            <span>
+              Not on board yet · reach {opening.toLocaleString()}+ in one turn to unlock piggybacking (
+              {piggybackInfo.offer.playerName} left +{piggybackInfo.offer.points.toLocaleString()}).
+            </span>
           ) : belowOpening && turn.turnPoints > 0 ? (
             <span>Need {opening.toLocaleString()}+ in one turn to get on the board.</span>
           ) : (
@@ -256,18 +284,44 @@ export function VirtualDiceTray({
 
       {!isBot && (
         <div className="vf-controls">
-          {turn.phase === 'ready' && (
+          {turn.phase === 'ready' && showPiggybackOffer && (
             <>
               <button
                 type="button"
-                className={`btn primary vf-roll-btn${turn.turnPoints === 0 ? ' vf-full' : ''}`}
+                className="btn brass vf-roll-btn vf-piggyback-btn vf-full"
+                disabled={rolling}
+                onClick={onPiggybackRoll}
+              >
+                <Flame size={18} aria-hidden="true" />
+                <span>
+                  Piggyback +{piggybackInfo.offer.points.toLocaleString()} · Roll {piggybackInfo.offer.diceRemaining}{' '}
+                  {piggybackInfo.offer.diceRemaining === 1 ? 'die' : 'dice'}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="btn primary vf-roll-btn vf-full"
+                disabled={rolling}
+                onClick={onTriggerRoll}
+              >
+                <Dices size={19} aria-hidden="true" />
+                Fresh turn · Roll 6 dice
+              </button>
+            </>
+          )}
+
+          {turn.phase === 'ready' && !showPiggybackOffer && (
+            <>
+              <button
+                type="button"
+                className={`btn primary vf-roll-btn${turn.turnPoints === 0 || mustRollFirst ? ' vf-full' : ''}`}
                 disabled={rolling}
                 onClick={onTriggerRoll}
               >
                 <Dices size={19} aria-hidden="true" />
                 Roll {turn.diceAvailable} {turn.diceAvailable === 1 ? 'die' : 'dice'}
               </button>
-              {turn.turnPoints > 0 && (
+              {turn.turnPoints > 0 && !mustRollFirst && (
                 <button
                   type="button"
                   className="btn brass vf-roll-btn"

@@ -15,6 +15,7 @@ export const DEFAULT_VIRTUAL_SETTINGS = Object.freeze({
   threePairs: 1500,
   twoTriplets: 2500,
   multiRule: 'fixed',
+  piggyback: true,
 })
 
 export const BOT_PROFILES = Object.freeze([
@@ -133,11 +134,61 @@ export function createTurnState() {
     diceAvailable: 6,
     rolled: [],            // number[] currently on the felt
     selected: [],          // indices into `rolled`
-    keptGroups: [],        // Array<{ faces: number[], score: number, hot: boolean }>
+    keptGroups: [],        // Array<{ faces: number[], score: number, hot: boolean, piggybackFrom?: string }>
     turnPoints: 0,
     hotStreak: 0,
     rollNumber: 0,
+    piggyback: null,       // null | { fromPlayerId, fromPlayerName, basePoints, diceRemaining }
   }
+}
+
+/**
+ * Start a turn by piggybacking on the previous player's banked score and
+ * remaining dice. The incoming player MUST roll those remaining dice and
+ * score at least once before they are allowed to bank.
+ */
+export function createPiggybackTurn(offer) {
+  if (!offer || !offer.points || !offer.diceRemaining) return createTurnState()
+  const diceAvailable = Math.max(1, Math.min(6, Math.round(offer.diceRemaining)))
+  return {
+    ...createTurnState(),
+    diceAvailable,
+    turnPoints: offer.points,
+    keptGroups: [
+      {
+        faces: Array.isArray(offer.keptFaces) ? offer.keptFaces : [],
+        score: offer.points,
+        hot: false,
+        piggybackFrom: offer.playerName,
+      },
+    ],
+    piggyback: {
+      fromPlayerId: offer.playerId,
+      fromPlayerName: offer.playerName,
+      basePoints: offer.points,
+      diceRemaining: diceAvailable,
+    },
+  }
+}
+
+/**
+ * Return piggyback eligibility for the currently active player.
+ * Requires: piggyback house rule enabled, 2+ players, previous player banked
+ * points (> 0), and the current player is already on the board.
+ */
+export function getPiggybackEligibility(game) {
+  if (!game || game.finished || game.settings?.piggyback === false || game.players.length < 2) {
+    return { offer: null, eligible: false, reason: null }
+  }
+  const offer = game.piggybackOffer
+  const current = game.players[game.currentPlayerIndex]
+  if (!offer || !current || offer.points <= 0 || offer.playerId === current.id) {
+    return { offer: null, eligible: false, reason: null }
+  }
+  if (!current.onBoard) {
+    return { offer, eligible: false, reason: 'not-on-board' }
+  }
+  return { offer, eligible: true, reason: null }
 }
 
 export function applyRollToTurn(turn, settings, rng = null) {
@@ -221,14 +272,19 @@ export function createVirtualFarkleGame({ players, settings = {} }) {
     finished: false,
     winnerIds: [],
     lastTurnSummary: null,
+    piggybackOffer: null,
   }
 }
 
 /**
  * Commit the current player's completed turn (banked score or 0 for Farkle)
- * and advance to the next player, honoring official Final Round equal-turns rules.
+ * and advance to the next player, honoring official Final Round equal-turns rules
+ * and optional Piggyback carry-over offers.
  */
-export function commitVirtualTurn(game, { points, hotDice = 0, farkled = false }) {
+export function commitVirtualTurn(
+  game,
+  { points, hotDice = 0, farkled = false, diceRemaining = null, keptFaces = [], piggybackedFrom = null },
+) {
   if (game.finished) return game
   const now = Date.now()
   const idx = game.currentPlayerIndex
@@ -305,6 +361,21 @@ export function commitVirtualTurn(game, { points, hotDice = 0, farkled = false }
     winnerIds = nextPlayers.filter((p) => p.total === topScore).map((p) => p.id)
   }
 
+  const canOfferPiggyback = !finished
+    && game.settings.piggyback !== false
+    && nextPlayers.length >= 2
+    && !farkled
+    && banked > 0
+  const piggybackOffer = canOfferPiggyback
+    ? {
+      playerId: player.id,
+      playerName: player.name,
+      points: banked,
+      diceRemaining: Math.max(1, Math.min(6, Math.round(Number(diceRemaining) || 6))),
+      keptFaces: Array.isArray(keptFaces) ? keptFaces.slice(-6) : [],
+    }
+    : null
+
   return {
     ...game,
     updatedAt: now,
@@ -317,6 +388,7 @@ export function commitVirtualTurn(game, { points, hotDice = 0, farkled = false }
     finalRoundRemaining,
     finished,
     winnerIds,
+    piggybackOffer,
     lastTurnSummary: {
       playerId: player.id,
       playerName: player.name,
@@ -326,8 +398,45 @@ export function commitVirtualTurn(game, { points, hotDice = 0, farkled = false }
       hotDice,
       gotOnBoard,
       stayedOffBoard: !farkled && rawPoints > 0 && banked === 0,
+      piggybackedFrom: piggybackedFrom || null,
+      diceRemaining: piggybackOffer ? piggybackOffer.diceRemaining : null,
     },
   }
+}
+
+/**
+ * Decide whether a Bot player should piggyback on the previous player's
+ * banked points and remaining dice instead of starting fresh with 6 dice.
+ */
+export function chooseBotPiggyback(game) {
+  const { offer, eligible } = getPiggybackEligibility(game)
+  if (!eligible || !offer) return false
+  const player = game.players[game.currentPlayerIndex]
+  if (!player) return false
+
+  const settings = game.settings
+  const personality = player.personality || 'balanced'
+  const risk = bustProbability(offer.diceRemaining, settings) ?? 0.5
+  const survival = 1 - risk
+
+  // Hot Dice carry-over (all 6 dice at 2.3% bust risk) is almost always worth taking.
+  if (offer.diceRemaining >= 6 && offer.points >= 150) return true
+
+  // In Final Round, piggyback if it meaningfully helps catch the leader.
+  if (game.finalRoundTriggeredBy !== null) {
+    const scoreToBeat = Math.max(...game.players.map((p) => p.total))
+    const gap = scoreToBeat - player.total
+    if (offer.points >= Math.min(Math.max(gap, 250), 400) && survival >= 0.35) return true
+  }
+
+  const expectedPiggyback = survival * (offer.points + offer.diceRemaining * 55)
+  const thresholds = {
+    cautious: { minExpected: 550, maxRisk: 0.45 },
+    balanced: { minExpected: 430, maxRisk: 0.60 },
+    reckless: { minExpected: 300, maxRisk: 0.72 },
+  }[personality] ?? { minExpected: 430, maxRisk: 0.60 }
+
+  return risk <= thresholds.maxRisk && expectedPiggyback >= thresholds.minExpected
 }
 
 /**

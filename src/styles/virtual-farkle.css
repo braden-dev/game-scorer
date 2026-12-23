@@ -232,6 +232,30 @@
     font-weight: 700;
     color: var(--brass);
   }
+  .vf-kept-group.piggyback {
+    background: color-mix(in srgb, var(--brass) 16%, var(--card));
+    border-color: color-mix(in srgb, var(--brass) 55%, var(--line));
+    color: var(--brass);
+  }
+  .vf-kept-piggy-tag {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .vf-piggyback-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: var(--r-pill);
+    background: color-mix(in srgb, var(--brass) 22%, transparent);
+    border: 1px solid color-mix(in srgb, var(--brass) 55%, transparent);
+    color: var(--brass);
+    font-size: 10.5px;
+    font-weight: 750;
+    letter-spacing: 0.05em;
+  }
+  .vf-piggyback-btn {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--brass) 55%, transparent), 0 8px 20px -10px color-mix(in srgb, var(--brass) 55%, transparent);
+  }
   .vf-mini-die {
     width: 22px;
     height: 22px;

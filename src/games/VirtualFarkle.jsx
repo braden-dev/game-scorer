@@ -17,15 +17,29 @@ import {
   applyRollToTurn,
   BOT_PROFILES,
   chooseBotMove,
+  chooseBotPiggyback,
   commitVirtualTurn,
+  createPiggybackTurn,
   createTurnState,
   createVirtualFarkleGame,
   DEFAULT_VIRTUAL_SETTINGS,
   evaluateRollSelection,
+  getPiggybackEligibility,
   lockSelectedDice,
-  rollDice,
   toScorebookGame,
 } from './virtualFarkleEngine.js'
+
+const VIRTUAL_SETTINGS_FIELDS = [
+  ...farkleDef.settingsFields,
+  {
+    key: 'piggyback',
+    label: 'Allow piggybacking',
+    type: 'toggle',
+    onLabel: 'On — ride previous roll',
+    offLabel: 'Off — fresh 6 dice',
+    help: 'Players already on the board can build on the previous player’s banked points using their remaining dice.',
+  },
+]
 
 /**
  * Full standalone Virtual Farkle screen: Solo, Pass & Play, or Vs. AI Bots.
@@ -124,6 +138,7 @@ export default function VirtualFarkle({ roster = [], onAddToRoster, onSaveToScor
   }
 
   const currentPlayer = game ? game.players[game.currentPlayerIndex] : null
+  const piggybackInfo = useMemo(() => getPiggybackEligibility(game), [game])
 
   const settleRoll = () => {
     if (rollSafetyRef.current) clearTimeout(rollSafetyRef.current)
@@ -175,9 +190,16 @@ export default function VirtualFarkle({ roster = [], onAddToRoster, onSaveToScor
     executeRoll(locked.turn, game)
   }
 
-  const finishTurn = ({ points, hotDice, farkled }) => {
+  const finishTurn = ({ points, hotDice, farkled, diceRemaining = null, keptFaces = [], piggybackedFrom = null }) => {
     if (!game) return
-    const nextGame = commitVirtualTurn(game, { points, hotDice, farkled })
+    const nextGame = commitVirtualTurn(game, {
+      points,
+      hotDice,
+      farkled,
+      diceRemaining,
+      keptFaces,
+      piggybackedFrom,
+    })
     setGame(nextGame)
     setTurn(createTurnState())
     setBotNote(null)
@@ -186,20 +208,41 @@ export default function VirtualFarkle({ roster = [], onAddToRoster, onSaveToScor
     }
   }
 
+  const handlePiggybackRoll = () => {
+    if (!game || rolling || turn.phase !== 'ready' || turn.rollNumber !== 0) return
+    if (!piggybackInfo.eligible || !piggybackInfo.offer) return
+    const piggyTurn = createPiggybackTurn(piggybackInfo.offer)
+    playSound('ting')
+    buzz('snap')
+    executeRoll(piggyTurn, game)
+  }
+
   const handleBank = () => {
     if (!game) return
+    if (turn.piggyback && turn.rollNumber === 0) return
     let points = turn.turnPoints
     let hotDice = turn.hotStreak
+    let diceRemaining = turn.diceAvailable
+    let keptFaces = turn.keptGroups.at(-1)?.faces || []
     if (turn.phase === 'rolled' && turn.selected.length > 0) {
       const locked = lockSelectedDice(turn, game.settings)
       if (!locked.ok) return
       points = locked.turn.turnPoints
       hotDice = locked.turn.hotStreak
+      diceRemaining = locked.turn.diceAvailable
+      keptFaces = locked.turn.keptGroups.at(-1)?.faces || []
     }
     setMoment({ kind: 'bank', label: 'Banked', sub: `+${points.toLocaleString()}`, key: Date.now() })
     playSound('bank')
     buzz('crown')
-    finishTurn({ points, hotDice, farkled: false })
+    finishTurn({
+      points,
+      hotDice,
+      farkled: false,
+      diceRemaining,
+      keptFaces,
+      piggybackedFrom: turn.piggyback?.fromPlayerName || null,
+    })
   }
 
   // Autonomous Bot Turn Choreography
@@ -209,6 +252,21 @@ export default function VirtualFarkle({ roster = [], onAddToRoster, onSaveToScor
     if (!player?.isBot) return
 
     if (turn.phase === 'ready') {
+      if (turn.rollNumber === 0 && !turn.piggyback && piggybackInfo.eligible && piggybackInfo.offer) {
+        const takePiggyback = chooseBotPiggyback(game)
+        if (takePiggyback) {
+          const offer = piggybackInfo.offer
+          setBotNote(
+            `${player.name} piggybacks on ${offer.playerName} (+${offer.points.toLocaleString()} · ${offer.diceRemaining} ${offer.diceRemaining === 1 ? 'die' : 'dice'})!`,
+          )
+          const t = schedule(() => {
+            playSound('ting')
+            const piggyTurn = createPiggybackTurn(offer)
+            executeRoll(piggyTurn, game)
+          }, 800)
+          return () => clearTimeout(t)
+        }
+      }
       setBotNote(`${player.name} is rolling ${turn.diceAvailable} ${turn.diceAvailable === 1 ? 'die' : 'dice'}…`)
       const t = schedule(() => executeRoll(turn, game), 650)
       return () => clearTimeout(t)
@@ -216,14 +274,24 @@ export default function VirtualFarkle({ roster = [], onAddToRoster, onSaveToScor
 
     if (turn.phase === 'farkled') {
       setBotNote(`${player.name} Farkled!`)
-      const t = schedule(() => finishTurn({ points: 0, hotDice: turn.hotStreak, farkled: true }), 1150)
+      const t = schedule(() => finishTurn({
+        points: 0,
+        hotDice: turn.hotStreak,
+        farkled: true,
+        piggybackedFrom: turn.piggyback?.fromPlayerName || null,
+      }), 1150)
       return () => clearTimeout(t)
     }
 
     if (turn.phase === 'rolled') {
       const move = chooseBotMove(turn, game)
       if (move.action === 'farkle') {
-        const t = schedule(() => finishTurn({ points: 0, hotDice: turn.hotStreak, farkled: true }), 900)
+        const t = schedule(() => finishTurn({
+          points: 0,
+          hotDice: turn.hotStreak,
+          farkled: true,
+          piggybackedFrom: turn.piggyback?.fromPlayerName || null,
+        }), 900)
         return () => clearTimeout(t)
       }
       if (turn.selected.length === 0) {
@@ -256,15 +324,24 @@ export default function VirtualFarkle({ roster = [], onAddToRoster, onSaveToScor
       const locked = lockSelectedDice(turn, game.settings)
       const bankTotal = locked.ok ? locked.turn.turnPoints : turn.turnPoints
       const bankHot = locked.ok ? locked.turn.hotStreak : turn.hotStreak
+      const bankDiceRemaining = locked.ok ? locked.turn.diceAvailable : turn.diceAvailable
+      const bankKeptFaces = locked.ok ? (locked.turn.keptGroups.at(-1)?.faces || []) : (turn.keptGroups.at(-1)?.faces || [])
       setBotNote(`${player.name} banks +${bankTotal.toLocaleString()}!`)
       const t = schedule(() => {
         playSound('bank')
-        finishTurn({ points: bankTotal, hotDice: bankHot, farkled: false })
+        finishTurn({
+          points: bankTotal,
+          hotDice: bankHot,
+          farkled: false,
+          diceRemaining: bankDiceRemaining,
+          keptFaces: bankKeptFaces,
+          piggybackedFrom: turn.piggyback?.fromPlayerName || null,
+        })
       }, 750)
       return () => clearTimeout(t)
     }
     return undefined
-  }, [game, turn, rolling])
+  }, [game, turn, rolling, piggybackInfo])
 
   // ---------- SETUP SCREEN ----------
   if (!game) {
@@ -390,12 +467,12 @@ export default function VirtualFarkle({ roster = [], onAddToRoster, onSaveToScor
 
         <section className="panel">
           <button type="button" className="disclosure" onClick={() => setShowSettings((s) => !s)}>
-            <span>House rules (Target {settings.target.toLocaleString()} · Open {settings.opening})</span>
+            <span>House rules (Target {settings.target.toLocaleString()} · Open {settings.opening} · Piggyback {settings.piggyback ? 'on' : 'off'})</span>
             <span className="disclosure-arrow">{showSettings ? '▾' : '▸'}</span>
           </button>
           {showSettings && (
             <SettingsForm
-              fields={farkleDef.settingsFields}
+              fields={VIRTUAL_SETTINGS_FIELDS}
               settings={settings}
               onChange={(key, value) => setSettings((prev) => ({ ...prev, [key]: value }))}
             />
@@ -521,6 +598,7 @@ export default function VirtualFarkle({ roster = [], onAddToRoster, onSaveToScor
       {game.lastTurnSummary && (
         <div className="vf-last-turn">
           Last turn: <strong>{game.lastTurnSummary.playerName}</strong>{' '}
+          {game.lastTurnSummary.piggybackedFrom ? `piggybacked on ${game.lastTurnSummary.piggybackedFrom} and ` : ''}
           {game.lastTurnSummary.farkled
             ? 'Farkled (0 pts)'
             : game.lastTurnSummary.stayedOffBoard
@@ -539,10 +617,17 @@ export default function VirtualFarkle({ roster = [], onAddToRoster, onSaveToScor
           turn={turn}
           setTurn={setTurn}
           rolling={rolling}
+          piggybackInfo={piggybackInfo}
+          onPiggybackRoll={handlePiggybackRoll}
           onTriggerRoll={() => executeRoll(turn, game)}
           onKeepAndRoll={handleKeepAndRoll}
           onBank={handleBank}
-          onContinueFarkle={() => finishTurn({ points: 0, hotDice: turn.hotStreak, farkled: true })}
+          onContinueFarkle={() => finishTurn({
+            points: 0,
+            hotDice: turn.hotStreak,
+            farkled: true,
+            piggybackedFrom: turn.piggyback?.fromPlayerName || null,
+          })}
           onRollSettled={settleRoll}
           moment={moment}
         />
