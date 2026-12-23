@@ -21,6 +21,7 @@ import QuickSettings from './components/QuickSettings.jsx'
 import InstallBanner from './components/InstallBanner.jsx'
 import UndoToast from './components/UndoToast.jsx'
 import LobbyBoundary from './live/LobbyBoundary.jsx'
+import VirtualFarkle from './games/VirtualFarkle.jsx'
 
 const UNDO_WINDOW_MS = 10_000
 
@@ -720,7 +721,16 @@ export default function App() {
     : null
 
   let content
-  if (route.type === 'lobby') {
+  if (route.type === 'play') {
+    content = (
+      <VirtualFarkle
+        roster={state.roster}
+        onAddToRoster={addToRoster}
+        onSaveToScorebook={publishLobbyGame}
+        onBack={closeGame}
+      />
+    )
+  } else if (route.type === 'lobby') {
     content = (
       <LobbyBoundary
         route={route}

@@ -4,7 +4,7 @@ const configuredBase = normalizeBasePath(
   (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || '/',
 )
 
-const ROUTE_SEGMENTS = new Set(['people', 'leaderboard', 'games', 'new-game', 'game-view', 'lobby'])
+const ROUTE_SEGMENTS = new Set(['people', 'leaderboard', 'games', 'new-game', 'game-view', 'lobby', 'play'])
 const listeners = new Set()
 let listening = false
 
@@ -77,6 +77,9 @@ export function readRoute(pathname) {
   if (parts[0] === 'game-view') {
     return parts.length === 2 && parts[1] ? { type: 'game', id: decode(parts[1]) } : { type: 'home' }
   }
+  if (parts[0] === 'play') {
+    return parts.length === 2 && parts[1] ? { type: 'play', gameId: decode(parts[1]) } : { type: 'play', gameId: 'farkle' }
+  }
   return { type: 'home' }
 }
 
@@ -94,6 +97,7 @@ function pathForRoute(route) {
   if (type === 'games') return '/games'
   if (type === 'game' || type === 'game-view') return `/games/${encodeURIComponent(route.id ?? route.gameId)}`
   if (type === 'new-game') return `/new-game/${encodeURIComponent(route.gameId ?? route.id)}`
+  if (type === 'play') return `/play/${encodeURIComponent(route.gameId ?? 'farkle')}`
   return '/'
 }
 

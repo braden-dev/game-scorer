@@ -13,6 +13,7 @@ import './styles/calculators.css'
 import './styles/stats.css'
 import './styles/games.css'
 import './styles/live.css'
+import './styles/virtual-farkle.css'
 
 applyPrefsToDocument()
 

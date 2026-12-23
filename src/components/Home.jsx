@@ -5,7 +5,7 @@ import { relativeDate } from '../lib/util.js'
 import { navigate } from '../lib/router.js'
 import { buildProgression } from '../lib/progression.js'
 import { GameGlyph } from '../ui/glyphs/index.jsx'
-import { Crown, Ellipsis, Play, Plus, Radio, SlidersHorizontal, Trash2, Users, Wifi, WifiOff } from '../ui/icons.js'
+import { Crown, Dices, Ellipsis, Play, Plus, Radio, SlidersHorizontal, Trash2, Users, Wifi, WifiOff } from '../ui/icons.js'
 import { buzz, playSound } from '../fx/index.js'
 import JoinTableModal from '../live/JoinTableModal.jsx'
 import PlayerChip from './PlayerChip.jsx'
@@ -155,6 +155,9 @@ function LiveBar({ onOpenLive, onJoinLive, onStartLocalDemo, onNavigate }) {
         </button>
         <button type="button" className="chip live-pill" onClick={() => setJoinOpen(true)}>
           Join a table
+        </button>
+        <button type="button" className="chip live-pill" onClick={() => { playSound('clack'); buzz('tap'); onNavigate({ type: 'play', gameId: 'farkle' }) }}>
+          <Dices size={15} aria-hidden="true" /> Virtual Farkle
         </button>
       </span>
       {joinOpen && (

@@ -7,6 +7,7 @@ import Odometer from '../ui/Odometer.jsx'
 import DieFace from './DieFace.jsx'
 import { scoreDice, describeDice } from './farkleScoring.js'
 import { bustProbability, formatOdds, riskBand } from './farkleOdds.js'
+import { InlineVirtualRoller } from './VirtualDiceTray.jsx'
 
 const FACES = [1, 2, 3, 4, 5, 6]
 const EMPTY = [0, 0, 0, 0, 0, 0, 0]
@@ -308,7 +309,7 @@ export function TurnTracker({ settings, onBank, onFarkle, onTick, opening = 0, o
 }
 
 function EntryFields({ entry, setEntry, settings, totals, player, onTurnTick }) {
-  const [tracking, setTracking] = useState(false)
+  const [mode, setMode] = useState('none') // 'none' | 'track' | 'roll'
   const [bust, setBust] = useState(0)
   const onBoard = totals?.[player.id]?.onBoard
   const value = num(entry.score)
@@ -317,7 +318,7 @@ function EntryFields({ entry, setEntry, settings, totals, player, onTurnTick }) 
 
   return (
     <div className="entry-fields farkle-entry">
-      <div className="entry-main">
+      <div className="entry-main wrap">
         <NumberField
           value={entry.score}
           onChange={(v) => setEntry({ ...entry, score: v })}
@@ -339,11 +340,19 @@ function EntryFields({ entry, setEntry, settings, totals, player, onTurnTick }) 
         </button>
         <button
           type="button"
-          className={`chip${tracking ? ' active' : ''}`}
-          onClick={() => setTracking((s) => !s)}
-          aria-expanded={tracking}
+          className={`chip${mode === 'roll' ? ' active' : ''}`}
+          onClick={() => setMode((m) => (m === 'roll' ? 'none' : 'roll'))}
+          aria-expanded={mode === 'roll'}
         >
-          {tracking ? 'Hide tracker' : 'Track turn'}
+          {mode === 'roll' ? 'Hide dice' : 'Roll dice'}
+        </button>
+        <button
+          type="button"
+          className={`chip${mode === 'track' ? ' active' : ''}`}
+          onClick={() => setMode((m) => (m === 'track' ? 'none' : 'track'))}
+          aria-expanded={mode === 'track'}
+        >
+          {mode === 'track' ? 'Hide tracker' : 'Track turn'}
         </button>
       </div>
       {!onBoard && settings.opening > 0 && (
@@ -353,7 +362,17 @@ function EntryFields({ entry, setEntry, settings, totals, player, onTurnTick }) 
             : `Not on the board yet — needs ${settings.opening.toLocaleString()}+ in one turn to bank`}
         </p>
       )}
-      {tracking && (
+      {mode === 'roll' && (
+        <InlineVirtualRoller
+          settings={settings}
+          onBoard={Boolean(onBoard)}
+          playerName={player?.name || 'You'}
+          onTick={onTurnTick}
+          onBank={(points) => { setEntry({ ...entry, score: String(points) }); setMode('none') }}
+          onFarkle={() => { setEntry({ ...entry, score: '0' }); setMode('none') }}
+        />
+      )}
+      {mode === 'track' && (
         <TurnTracker
           settings={settings}
           opening={settings.opening}
