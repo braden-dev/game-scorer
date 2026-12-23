@@ -1,19 +1,26 @@
 import { useState } from 'react'
-import { getGameDef } from '../games/index.js'
+import { getGameDef, resolveGameConfig } from '../games/index.js'
+import { GameGlyph } from '../ui/glyphs/index.jsx'
+import { ArrowLeft, ChevronDown, ChevronUp, Play, Radio, X } from '../ui/icons.js'
+import { buzz, playSound } from '../fx/index.js'
 import { filterPeople } from './People.jsx'
-import { SettingsForm } from './fields.jsx'
+import { SettingsForm, Toggle } from './fields.jsx'
 import PlayerChip from './PlayerChip.jsx'
 
-export default function NewGame({ gameId, roster, onCancel, onStart, onAddToRoster, onRemoveFromRoster }) {
+export default function NewGame({ gameId, roster, onCancel, onStart, onAddToRoster, onRemoveFromRoster, onStartLive }) {
   const def = getGameDef(gameId)
   const [selected, setSelected] = useState([])
   const [name, setName] = useState('')
   const [settings, setSettings] = useState({ ...def.defaultSettings })
-  const [showSettings, setShowSettings] = useState(false)
+  const [showSettings, setShowSettings] = useState(() => Boolean(def.SetupPanel))
+  const [live, setLive] = useState(false)
 
-  const toggle = (personId) =>
+  const toggle = (personId) => {
+    playSound('flick')
+    buzz('tap')
     setSelected((prev) =>
       prev.includes(personId) ? prev.filter((x) => x !== personId) : [...prev, personId])
+  }
 
   const addPerson = (e) => {
     e.preventDefault()
@@ -51,19 +58,23 @@ export default function NewGame({ gameId, roster, onCancel, onStart, onAddToRost
   const players = selected.map((id) => roster.find((p) => p.id === id)).filter(Boolean)
   const enough = players.length >= def.minPlayers
   const tooMany = players.length > def.maxPlayers
+  const liveMode = Boolean(onStartLive) && live
+  const config = resolveGameConfig(def, settings)
+  const title = def.SetupPanel ? config.displayName : def.name
 
   return (
-    <div className="newgame" style={{ '--accent': def.accent }}>
-      <header className="view-head">
-        <button type="button" className="icon-btn" onClick={onCancel} aria-label="Back">←</button>
+    <div className="newgame" data-game={def.id}>
+      <header className="view-head newgame-head">
+        <button type="button" className="icon-btn" onClick={onCancel} aria-label="Back"><ArrowLeft size={20} aria-hidden="true" /></button>
+        <span className="newgame-glyph" aria-hidden="true"><GameGlyph gameId={def.id} size={36} /></span>
         <div>
-          <h1>New {def.name}</h1>
+          <h1>New {title}</h1>
           <p className="view-sub">{def.tagline}</p>
         </div>
       </header>
 
       <section className="panel">
-        <h2 className="section-title">Who's playing?</h2>
+        <h2 className="section-title">Who's playing? <small>{players.length ? `${players.length} seated · tap arrows to set turn order` : 'add people in turn order'}</small></h2>
         {players.length > 0 && (
           <ol className="turn-order">
             {players.map((p, i) => (
@@ -72,9 +83,9 @@ export default function NewGame({ gameId, roster, onCancel, onStart, onAddToRost
                 <PlayerChip player={p} index={i} size="sm" />
                 <span className="turn-name">{p.name}</span>
                 <span className="turn-actions">
-                  <button type="button" className="icon-btn" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move up">↑</button>
-                  <button type="button" className="icon-btn" onClick={() => move(i, 1)} disabled={i === players.length - 1} aria-label="Move down">↓</button>
-                  <button type="button" className="icon-btn" onClick={() => toggle(p.id)} aria-label="Remove">✕</button>
+                  <button type="button" className="icon-btn" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move up"><ChevronUp size={17} aria-hidden="true" /></button>
+                  <button type="button" className="icon-btn" onClick={() => move(i, 1)} disabled={i === players.length - 1} aria-label="Move down"><ChevronDown size={17} aria-hidden="true" /></button>
+                  <button type="button" className="icon-btn" onClick={() => toggle(p.id)} aria-label="Remove"><X size={16} aria-hidden="true" /></button>
                 </span>
               </li>
             ))}
@@ -125,7 +136,7 @@ export default function NewGame({ gameId, roster, onCancel, onStart, onAddToRost
           </>
         )}
 
-        {!enough && (
+        {!enough && !liveMode && (
           <p className="warn">
             Needs at least {def.minPlayers} player{def.minPlayers === 1 ? '' : 's'}.
           </p>
@@ -133,8 +144,14 @@ export default function NewGame({ gameId, roster, onCancel, onStart, onAddToRost
         {tooMany && <p className="warn">{def.name} plays best with up to {def.maxPlayers} players — you have {players.length}.</p>}
       </section>
 
+      {def.SetupPanel && (
+        <section className="panel">
+          <def.SetupPanel settings={settings} onChange={(next) => setSettings(next)} />
+        </section>
+      )}
+
       <section className="panel">
-        <button type="button" className="disclosure" onClick={() => setShowSettings((s) => !s)}>
+        <button type="button" className="disclosure" onClick={() => setShowSettings((s) => !s)} aria-expanded={showSettings}>
           <span>House rules</span>
           <span className="disclosure-arrow">{showSettings ? '▾' : '▸'}</span>
         </button>
@@ -147,15 +164,34 @@ export default function NewGame({ gameId, roster, onCancel, onStart, onAddToRost
         )}
       </section>
 
+      {onStartLive && (
+        <section className={`panel live-toggle${live ? ' on' : ''}`}>
+          <Toggle checked={live} onChange={(value) => { setLive(value); buzz('snap') }}>
+            <Radio size={15} aria-hidden="true" /> Play live on everyone&rsquo;s phones
+          </Toggle>
+          <p className="hint">
+            {live
+              ? 'You host a live table: friends join with a code or QR and enter their own scores.'
+              : 'Keep score on this phone, or turn this on to open a live table everyone can join.'}
+          </p>
+        </section>
+      )}
+
       <div className="sticky-actions">
         <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>
         <button
           type="button"
           className="btn primary big"
-          disabled={!enough}
-          onClick={() => onStart(players, settings)}
+          disabled={liveMode ? players.length < 1 : !enough}
+          onClick={() => {
+            playSound('bank')
+            buzz('crown')
+            if (liveMode) onStartLive(players, settings)
+            else onStart(players, settings)
+          }}
         >
-          Start game
+          {liveMode ? <Radio size={18} aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}
+          {liveMode ? 'Open live table' : 'Start game'}
         </button>
       </div>
     </div>

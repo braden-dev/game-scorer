@@ -1,8 +1,10 @@
 import farkle from './farkle.jsx'
 import dutchBlitz from './dutchBlitz.jsx'
 import threeThirteen from './threeThirteen.jsx'
+import custom from './custom.jsx'
+import yacht from './yacht.jsx'
 
-export const GAMES = [farkle, dutchBlitz, threeThirteen]
+export const GAMES = [farkle, dutchBlitz, threeThirteen, yacht, custom]
 
 export const GAMES_BY_ID = Object.assign(
   Object.create(null),
@@ -36,6 +38,32 @@ export function normalizeGameSettings(gameId, settings) {
 }
 
 /**
+ * Everything that can vary per game instance rather than per game type:
+ * which direction wins, what a round is called, how long the game runs, and
+ * the name to show. Fixed games read their static definition; `custom` games
+ * resolve these from their own settings via `def.resolve(settings)`.
+ *
+ * @returns {{ id: string, name: string, displayName: string, betterIs: 'high'|'low',
+ *   roundNoun: string, maxRounds: number|null, target: number|null }|null}
+ */
+export function resolveGameConfig(def, settings) {
+  if (!def) return null
+  const s = settings && typeof settings === 'object' ? settings : def.defaultSettings
+  const maxRounds = typeof def.maxRounds === 'function' ? def.maxRounds(s) : null
+  const base = {
+    id: def.id,
+    name: def.name,
+    displayName: def.name,
+    betterIs: def.betterIs === 'low' ? 'low' : 'high',
+    roundNoun: def.roundNoun || 'Round',
+    maxRounds: Number.isFinite(maxRounds) && maxRounds > 0 ? maxRounds : null,
+    target: def.betterIs !== 'low' && typeof s?.target === 'number' && Number.isFinite(s.target) ? s.target : null,
+  }
+  const overrides = typeof def.resolve === 'function' ? def.resolve(s) : null
+  return overrides ? { ...base, ...overrides } : base
+}
+
+/**
  * A game stores the settings it was created with, so one started before a new
  * house rule shipped is missing that key entirely — which reads as `undefined`
  * in the UI and silently scores as 0. Backfill defaults for anything absent,
@@ -58,11 +86,12 @@ export function migrateState(state) {
 export function evaluate(game) {
   const def = getGameDef(game.gameId)
   const normalizedGame = { ...game, settings: normalizeGameSettings(game.gameId, game.settings) }
+  const config = resolveGameConfig(def, normalizedGame.settings)
   const totals = def.computeTotals(normalizedGame)
   const status = def.checkStatus(normalizedGame, totals)
   const standings = normalizedGame.players
     .map((p, index) => ({ player: p, index, ...totals[p.id] }))
-    .sort((a, b) => (def.betterIs === 'low' ? a.total - b.total : b.total - a.total))
+    .sort((a, b) => (config.betterIs === 'low' ? a.total - b.total : b.total - a.total))
 
   let rank = 0
   let prev = null
@@ -72,5 +101,5 @@ export function evaluate(game) {
     row.rank = rank
   })
 
-  return { def, totals, standings, status }
+  return { def, config, totals, standings, status }
 }

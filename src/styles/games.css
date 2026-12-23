@@ -1,3 +1,103 @@
 @layer games {
-  /* Owned by W4: Any Game custom presets & Yacht Dice 13-category scorecard */
+  /* ---------- per-game header accents ---------- */
+
+  .game-glyph { display: inline-block; flex: none; vertical-align: middle; }
+
+  /* Farkle: turn spotlight */
+  .turn-spotlight {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    border-radius: var(--r-md);
+    background: linear-gradient(100deg, color-mix(in srgb, var(--accent) 16%, var(--card)), var(--card) 70%);
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line-soft));
+    box-shadow: var(--hilite);
+  }
+  .turn-spotlight.final {
+    border-color: color-mix(in srgb, var(--brass) 60%, transparent);
+    background: linear-gradient(100deg, color-mix(in srgb, var(--brass) 18%, var(--card)), var(--card) 70%);
+  }
+  .spotlight-turn {
+    display: grid;
+    justify-items: center;
+    min-width: 52px;
+    padding: 4px 8px;
+    border-radius: var(--r-sm);
+    background: color-mix(in srgb, var(--table) 50%, transparent);
+    line-height: 1.05;
+  }
+  .spotlight-turn small { font-size: 10px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-faint); }
+  .spotlight-turn strong { font-size: 1.45rem; font-variant-numeric: tabular-nums; color: var(--accent); }
+  .spotlight-copy { display: grid; gap: 2px; flex: 1; min-width: 0; font-size: 13.5px; color: var(--ink-dim); }
+  .spotlight-copy strong { color: var(--ink); }
+  .spotlight-copy small { font-size: 12px; color: var(--ink-faint); }
+
+  /* 3-13: wild badge + round rail */
+  .thirteen-accent {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    border-radius: var(--r-md);
+    background: var(--card);
+    border: 1px solid var(--line-soft);
+    box-shadow: var(--hilite);
+  }
+  .thirteen-accent-copy { display: grid; gap: 8px; flex: 1; min-width: 0; }
+  .thirteen-accent-copy strong { font-size: 14px; }
+  .wild-badge { perspective: 600px; flex: none; }
+  .wild-badge-card {
+    display: grid;
+    place-items: center;
+    width: 50px;
+    height: 68px;
+    border-radius: 8px;
+    color: #2A1A08;
+    background:
+      linear-gradient(115deg, transparent 30%, rgb(255 255 255 / 0.55) 45%, transparent 60%) 0 0 / 250% 100%,
+      linear-gradient(150deg, #F8DE8E, #D9B45A 45%, #B8913A);
+    border: 1px solid #A07C2C;
+    box-shadow: 0 4px 12px rgb(0 0 0 / 0.4), inset 0 1px 0 rgb(255 255 255 / 0.6);
+    animation: wild-flip 700ms var(--spring-bouncy) both, foil-sheen 2.8s ease-in-out 700ms infinite;
+    transform-style: preserve-3d;
+  }
+  .wild-badge-rank { font-family: var(--font-display); font-size: 1.6rem; font-weight: 800; line-height: 1; }
+  .wild-badge-word { font-size: 9.5px; font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; }
+  @keyframes wild-flip { from { transform: rotateY(-180deg); opacity: 0.2; } }
+  @keyframes foil-sheen { 0%, 60% { background-position: 120% 0, 0 0; } 100% { background-position: -120% 0, 0 0; } }
+  .round-rail {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(11, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .rail-stop {
+    display: grid;
+    place-items: center;
+    height: 24px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 750;
+    color: var(--ink-faint);
+    background: var(--card-2);
+    border: 1px solid var(--line-soft);
+  }
+  .rail-stop.done { color: var(--ink-dim); background: color-mix(in srgb, var(--accent) 18%, var(--card-2)); border-color: transparent; }
+  .rail-stop.current {
+    color: #2A1A08;
+    background: linear-gradient(150deg, #F8DE8E, #D9B45A);
+    border-color: #A07C2C;
+    transform: scale(1.12);
+    box-shadow: 0 2px 6px rgb(0 0 0 / 0.35);
+  }
+
+  :root[data-motion="reduced"] .wild-badge-card { animation: none; }
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion="full"]) .wild-badge-card { animation: none; }
+  }
 }
