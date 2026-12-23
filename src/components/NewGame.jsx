@@ -1,20 +1,55 @@
 import { useState } from 'react'
+import { Star } from 'lucide-react'
 import { getGameDef, resolveGameConfig } from '../games/index.js'
 import { GameGlyph } from '../ui/glyphs/index.jsx'
-import { ArrowLeft, ChevronDown, ChevronUp, Dices, Play, Radio, X } from '../ui/icons.js'
+import { ArrowLeft, Check, ChevronDown, ChevronUp, Dices, Play, Radio, RotateCcw, Users, X } from '../ui/icons.js'
 import { navigate } from '../lib/router.js'
 import { buzz, playSound } from '../fx/index.js'
-import { filterPeople } from './People.jsx'
+import {
+  activeCrewMembers, filterPeople, findArchivedMatches, liveCrewsOf, normalizeName, orderPeopleForPicking, sameMembers,
+} from './People.jsx'
 import { SettingsForm, Toggle } from './fields.jsx'
 import PlayerChip from './PlayerChip.jsx'
 
-export default function NewGame({ gameId, roster, onCancel, onStart, onAddToRoster, onRemoveFromRoster, onStartLive }) {
+/** Above this many people the picker shows the regulars plus a "Show all" toggle. */
+const PICKER_CALM_LIMIT = 12
+const PICKER_TOP_COUNT = 10
+
+/**
+ * New Game setup. Tapping a person only ever seats them in this game: removing
+ * someone from the shared roster lives on their Player Card (People → person →
+ * Manage), never here. `onRemoveFromRoster` is still accepted for older callers
+ * but intentionally unused.
+ *
+ * Optional: `games` (orders the regulars), `crews` + `onSaveCrew` (one-tap
+ * lineups), `favoriteIds` (pinned first), `onNavigate` (Manage people link),
+ * `archivedRoster` + `onRestorePerson` (restore an archived match from search).
+ */
+export default function NewGame({
+  gameId,
+  roster = [],
+  games = [],
+  crews = [],
+  favoriteIds = [],
+  archivedRoster = [],
+  onCancel,
+  onStart,
+  onAddToRoster,
+  onRemoveFromRoster, // accepted for older callers; deliberately never wired to a roster chip
+  onRestorePerson,
+  onSaveCrew,
+  onNavigate,
+  onStartLive,
+}) {
   const def = getGameDef(gameId)
   const [selected, setSelected] = useState([])
   const [name, setName] = useState('')
   const [settings, setSettings] = useState({ ...def.defaultSettings })
   const [showSettings, setShowSettings] = useState(() => Boolean(def.SetupPanel))
   const [live, setLive] = useState(false)
+  const [showAll, setShowAll] = useState(false)
+  const [crewFormOpen, setCrewFormOpen] = useState(false)
+  const [crewName, setCrewName] = useState('')
 
   const toggle = (personId) => {
     playSound('flick')
@@ -44,7 +79,38 @@ export default function NewGame({ gameId, roster, onCancel, onStart, onAddToRost
 
   const searchMatches = filterPeople(roster, name).filter((person) => !selected.includes(person.id))
   const exactMatch = searchMatches.find((person) => person.name.trim().toLowerCase() === name.trim().toLowerCase())
-  const availableRoster = filterPeople(roster).filter((person) => !selected.includes(person.id))
+  const favoriteSet = new Set(favoriteIds)
+  const availableRoster = orderPeopleForPicking(
+    filterPeople(roster).filter((person) => !selected.includes(person.id)),
+    { favoriteIds, games },
+  )
+  const pinnedAvailable = availableRoster.filter((person) => favoriteSet.has(person.id)).length
+  const collapsible = availableRoster.length > PICKER_CALM_LIMIT
+  const visibleRoster = collapsible && !showAll
+    ? availableRoster.slice(0, Math.max(PICKER_TOP_COUNT, pinnedAvailable))
+    : availableRoster
+
+  // Someone archived (e.g. removed by mistake) who matches the search: offer them back instead of a duplicate.
+  const activeIds = new Set(filterPeople(roster).map((person) => person.id))
+  const archivedMatches = onRestorePerson && name.trim()
+    ? findArchivedMatches(archivedRoster.filter((person) => person && !activeIds.has(person.id)), name)
+    : []
+
+  const seatPeople = (people) => {
+    const ids = people.map((person) => person.id).filter((id) => !selected.includes(id))
+    if (!ids.length) return
+    playSound('flick')
+    buzz('tap')
+    setSelected((prev) => [...prev, ...ids.filter((id) => !prev.includes(id))])
+  }
+
+  const restoreArchived = (person) => {
+    onRestorePerson(person)
+    playSound('flick')
+    buzz('tap')
+    setSelected((prev) => (prev.includes(person.id) ? prev : [...prev, person.id]))
+    setName('')
+  }
 
   const move = (index, delta) => {
     setSelected((prev) => {
@@ -58,6 +124,28 @@ export default function NewGame({ gameId, roster, onCancel, onStart, onAddToRost
 
   const players = selected.map((id) => roster.find((p) => p.id === id)).filter(Boolean)
   const enough = players.length >= def.minPlayers
+
+  const crewChips = liveCrewsOf(crews)
+    .map((crew) => ({ crew, members: activeCrewMembers(crew, roster) }))
+    .filter(({ members }) => members.length > 0)
+  const seatedIds = players.map((p) => p.id)
+  // Compare against active members only, so a crew with someone archived still reads as "this lineup".
+  const matchingCrew = players.length >= 2
+    ? crewChips.find(({ members }) => sameMembers(members.map((member) => member.id), seatedIds))?.crew ?? null
+    : null
+  const canSaveCrew = Boolean(onSaveCrew) && players.length >= 2 && !matchingCrew
+  const trimmedCrewName = crewName.trim()
+  const sameNameCrew = trimmedCrewName
+    ? liveCrewsOf(crews).find((crew) => normalizeName(crew.name) === normalizeName(trimmedCrewName))
+    : null
+  const saveCrew = (event) => {
+    event?.preventDefault?.()
+    if (!canSaveCrew || !trimmedCrewName) return
+    onSaveCrew({ ...(sameNameCrew ? { id: sameNameCrew.id } : {}), name: trimmedCrewName, memberIds: seatedIds })
+    buzz('snap')
+    setCrewFormOpen(false)
+    setCrewName('')
+  }
   const tooMany = players.length > def.maxPlayers
   const liveMode = Boolean(onStartLive) && live
   const config = resolveGameConfig(def, settings)
@@ -91,6 +179,31 @@ export default function NewGame({ gameId, roster, onCancel, onStart, onAddToRost
 
       <section className="panel">
         <h2 className="section-title">Who's playing? <small>{players.length ? `${players.length} seated · tap arrows to set turn order` : 'add people in turn order'}</small></h2>
+
+        {crewChips.length > 0 && (
+          <div className="crew-bar" role="group" aria-label="Saved crews">
+            <span className="crew-bar-label">Crews</span>
+            <div className="crew-bar-scroll">
+              {crewChips.map(({ crew, members }) => {
+                const allSeated = members.every((member) => selected.includes(member.id))
+                return (
+                  <button
+                    key={crew.id}
+                    type="button"
+                    className={`chip crew-chip${allSeated ? ' active' : ''}`}
+                    aria-pressed={allSeated}
+                    title={allSeated ? 'Everyone in this crew is seated' : `Seat ${members.map((member) => member.name).join(', ')}`}
+                    onClick={() => seatPeople(members)}
+                  >
+                    {allSeated ? <Check size={15} aria-hidden="true" /> : <Users size={15} aria-hidden="true" />}
+                    {`${crew.name} · ${members.length}`}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
         {players.length > 0 && (
           <ol className="turn-order">
             {players.map((p, i) => (
@@ -101,11 +214,37 @@ export default function NewGame({ gameId, roster, onCancel, onStart, onAddToRost
                 <span className="turn-actions">
                   <button type="button" className="icon-btn" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move up"><ChevronUp size={17} aria-hidden="true" /></button>
                   <button type="button" className="icon-btn" onClick={() => move(i, 1)} disabled={i === players.length - 1} aria-label="Move down"><ChevronDown size={17} aria-hidden="true" /></button>
-                  <button type="button" className="icon-btn" onClick={() => toggle(p.id)} aria-label="Remove"><X size={16} aria-hidden="true" /></button>
+                  <button type="button" className="icon-btn" onClick={() => toggle(p.id)} aria-label={`Take ${p.name} out of this game`} title="Take out of this game"><X size={16} aria-hidden="true" /></button>
                 </span>
               </li>
             ))}
           </ol>
+        )}
+
+        {matchingCrew && (
+          <p className="lineup-saved"><Check size={14} aria-hidden="true" /> Saved crew: <strong>{matchingCrew.name}</strong></p>
+        )}
+        {canSaveCrew && !crewFormOpen && (
+          <button type="button" className="save-crew-btn" onClick={() => setCrewFormOpen(true)}>
+            <Users size={14} aria-hidden="true" /> Save as crew
+          </button>
+        )}
+        {canSaveCrew && crewFormOpen && (
+          <form className="save-crew-form" onSubmit={saveCrew} aria-label="Save this lineup as a crew">
+            <input
+              type="text"
+              value={crewName}
+              placeholder="Crew name, e.g. Family Night"
+              maxLength={32}
+              autoFocus
+              autoComplete="off"
+              aria-label="Crew name"
+              onChange={(e) => setCrewName(e.target.value)}
+            />
+            <button type="submit" className="btn primary small" disabled={!trimmedCrewName}>{sameNameCrew ? 'Update' : 'Save'}</button>
+            <button type="button" className="btn ghost small" onClick={() => { setCrewFormOpen(false); setCrewName('') }}>Cancel</button>
+            {sameNameCrew && <p className="hint">Replaces the people in your “{sameNameCrew.name}” crew with these {players.length}.</p>}
+          </form>
         )}
 
         <form className="add-player" onSubmit={addPerson}>
@@ -126,29 +265,56 @@ export default function NewGame({ gameId, roster, onCancel, onStart, onAddToRost
                 Use existing <strong>{person.name}</strong>
               </button>
             ))}
+            {archivedMatches.length > 0 && (
+              <div className="person-search-archived">
+                {archivedMatches.map((person) => (
+                  <button key={person.id} type="button" className="person-search-result restore" onClick={() => restoreArchived(person)}>
+                    <RotateCcw size={14} aria-hidden="true" /> <span>Restore archived <strong>{person.name}</strong> and seat them</span>
+                  </button>
+                ))}
+              </div>
+            )}
             <button type="button" className="person-search-result create" onClick={() => createPerson(name.trim())}>
               Create new person “{name.trim()}”
             </button>
             {exactMatch && <p className="hint">Choose whether this is the existing person or a deliberately separate entry.</p>}
+            {!exactMatch && archivedMatches.length > 0 && <p className="hint">Restoring keeps all of their past games together instead of starting a duplicate.</p>}
           </div>
         )}
 
         {availableRoster.length > 0 && (
           <>
-            <p className="hint">Tap to add someone you've played with before:</p>
-            <div className="roster">
-              {availableRoster.map((p) => (
-                <span key={p.id} className="roster-chip">
-                  <button type="button" onClick={() => toggle(p.id)}>{p.name}</button>
-                  <button
-                    type="button"
-                    className="roster-x"
-                    onClick={() => onRemoveFromRoster(p.id)}
-                    aria-label={`Forget ${p.name}`}
-                  >✕</button>
-                </span>
-              ))}
+            <div className="picker-head">
+              <p className="hint">Tap to add someone you've played with before:</p>
+              {onNavigate && (
+                <button type="button" className="link-btn manage-people-link" onClick={() => onNavigate({ type: 'people' })}>
+                  Manage people →
+                </button>
+              )}
             </div>
+            <div className="roster">
+              {visibleRoster.map((p) => {
+                const pinned = favoriteSet.has(p.id)
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`roster-chip${pinned ? ' is-pinned' : ''}`}
+                    onClick={() => toggle(p.id)}
+                    aria-label={pinned ? `${p.name}, pinned regular` : undefined}
+                  >
+                    <PlayerChip player={p} size="sm" />
+                    <span className="roster-chip-name">{p.name}</span>
+                    {pinned && <Star size={13} className="roster-star" aria-hidden="true" />}
+                  </button>
+                )
+              })}
+            </div>
+            {collapsible && (
+              <button type="button" className="link-btn roster-more" onClick={() => setShowAll((value) => !value)} aria-expanded={showAll}>
+                {showAll ? 'Show fewer' : `Show all (${availableRoster.length})`}
+              </button>
+            )}
           </>
         )}
 
