@@ -10,6 +10,7 @@ import {
   loadSyncStore,
   mergeSyncStore,
   mergeRemoteState,
+  reconcileConcurrentSync,
   registerSyncListeners,
   removeMutation,
   saveSyncStore,
@@ -423,6 +424,7 @@ export function useCloudSync(currentState, setState, dependencies = {}) {
   const [error, setError] = useState(null)
   const stateRef = useRef(currentState)
   const storeRef = useRef(null)
+  const persistedRef = useRef(null)
   const mountedRef = useRef(false)
   const syncRunnerRef = useRef(null)
   const syncNowRef = useRef(null)
@@ -490,9 +492,11 @@ export function useCloudSync(currentState, setState, dependencies = {}) {
 
   const commitStore = useCallback((nextStore, removedMutationIds = []) => {
     const latestStore = storeRef.current ?? nextStore
-    const committed = mergeSyncStore(latestStore, nextStore, removedMutationIds)
+    const committed = reconcileConcurrentSync(
+      persistedRef.current, mergeSyncStore(latestStore, nextStore, removedMutationIds), loadSyncStore(undefined, null),
+    )
     publishStore(committed)
-    saveSyncStore(committed)
+    saveSyncStore(committed, undefined, (saved) => { persistedRef.current = saved })
     return committed
   }, [publishStore])
 
@@ -870,7 +874,7 @@ export function useCloudSync(currentState, setState, dependencies = {}) {
     const hydratedStore = { ...store, cache }
     stateRef.current = cache
     publishStore(hydratedStore)
-    saveSyncStore(hydratedStore)
+    saveSyncStore(hydratedStore, undefined, (saved) => { persistedRef.current = saved })
     setState(cache)
     if (online()) void syncNow({ initial: true })
     else setStatus('offline')

@@ -102,3 +102,23 @@ test('storage notifications read the latest version, preserve this tab’s page 
   assert.equal(updates.length, 1)
   assert.equal(seen.length, 2)
 })
+
+test('a detached stale copy cannot replace a newer game or silently delete a game it never saw', () => {
+  const disk = sharedDisk()()
+  const games = [{ ...initialGame, updatedAt: 100, settings: { target: 5000 } }, { ...initialGame, id: 'fresh' }]
+  saveState({ ...initial, games }, disk)
+  saveState(structuredClone(initial), disk)
+  assert.deepEqual(loadState(disk).games, games)
+  // Reading the latest disk state must not grant an old detached copy authority to delete it.
+  saveState(structuredClone(initial), disk)
+  assert.deepEqual(loadState(disk).games, games)
+})
+
+test('a save containing just the playable records retains future games from disk', () => {
+  const disk = sharedDisk()()
+  const future = { ...initialGame, id: 'future', gameId: 'newer-release', settings: { v: 9 } }
+  disk.setItem('gamescorer.v1', JSON.stringify({ ...initial, games: [initialGame, future] }))
+  const { games, roster } = loadState(disk)
+  saveState({ games, roster, activeGameId: 'g1' }, disk)
+  assert.deepEqual(loadState(disk).unsupportedGames, [future])
+})

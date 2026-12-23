@@ -437,10 +437,10 @@ function mergeGames(localGames, remoteGames, lastSyncAt, localMetadata, remoteMe
   return merged
 }
 
-export function loadSyncStore(storage) {
+export function loadSyncStore(storage, missing = emptyStore()) {
   try {
     const raw = storageOrDefault(storage)?.getItem(KEY)
-    if (!raw) return emptyStore()
+    if (!raw) return missing
     const parsed = JSON.parse(raw)
     const normalized = normalizeStore(parsed)
     return {
@@ -452,11 +452,11 @@ export function loadSyncStore(storage) {
       ),
     }
   } catch {
-    return emptyStore()
+    return missing
   }
 }
 
-export function saveSyncStore(store, storage) {
+export function saveSyncStore(store, storage, onSaved) {
   const normalized = normalizeStore(store)
   try {
     const serializable = {
@@ -464,7 +464,11 @@ export function saveSyncStore(store, storage) {
       cache: serializeCache(normalized.cache),
       reconciledCache: serializeCache(normalized.reconciledCache),
     }
-    storageOrDefault(storage)?.setItem(KEY, JSON.stringify(serializable))
+    const target = storageOrDefault(storage)
+    if (target) {
+      target.setItem(KEY, JSON.stringify(serializable))
+      onSaved?.(normalized)
+    }
   } catch {
     // Local persistence is best effort; the caller still has the normalized copy.
   }
@@ -544,6 +548,36 @@ export function mergeSyncStore(latestStore, nextStore, removedMutationIds = []) 
     outbox.push(mutation)
   }
   return { ...latest, ...next, outbox }
+}
+
+// Re-read before committing asynchronous work. A different tab may have queued,
+// acknowledged, partially replayed or cancelled a mutation while we were offline.
+export function reconcileConcurrentSync(previous, next, disk) {
+  if (!previous || !disk) return next
+  const outboxChanged = JSON.stringify(previous.outbox) !== JSON.stringify(disk.outbox)
+  const newerCursor = (timestamp(disk.lastSyncAt) ?? 0) > (timestamp(previous.lastSyncAt) ?? 0)
+  if (!outboxChanged && !newerCursor && previous.initialMigrationCompleted === disk.initialMigrationCompleted) return next
+  const before = new Map(previous.outbox.map((mutation) => [mutation.id, mutation]))
+  const persisted = new Map(disk.outbox.map((mutation) => [mutation.id, mutation]))
+  const outbox = []
+  for (const mutation of next.outbox) {
+    const old = before.get(mutation.id)
+    const current = persisted.get(mutation.id)
+    if (old && !current) continue
+    if (old && JSON.stringify(old) !== JSON.stringify(current)) outbox.push(current)
+    else outbox.push(mutation)
+    persisted.delete(mutation.id)
+  }
+  for (const [id, addition] of persisted) {
+    if (!before.has(id)) outbox.push(addition)
+  }
+  return {
+    ...next,
+    outbox,
+    cache: mergeRemoteState(next.cache, disk.cache),
+    reconciledCache: mergeRemoteState(next.reconciledCache, disk.reconciledCache),
+    initialMigrationCompleted: next.initialMigrationCompleted || disk.initialMigrationCompleted,
+  }
 }
 
 const SYNC_CURSOR_OVERLAP_MS = 60_000

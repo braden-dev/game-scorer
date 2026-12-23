@@ -3100,3 +3100,96 @@ for (const mismatch of ['PGRST205', '23514', '23503']) {
     }
   })
 }
+
+test('the hook preserves other tabs’ queued writes and does not resurrect their acknowledged mutations', async () => {
+  const browser = browserHarness()
+  const useCloudSync = await loadHook()
+  const root = createRoot(browser.createContainer())
+  const state = { games: [], roster: [], activeGameId: null }
+  let hook
+  const update = () => {}
+  const api = {}
+  function Harness() {
+    hook = useCloudSync(state, update, { configured: true, api })
+    return null
+  }
+  const mutation = (id) => ({ id, operation: 'upsert', entity: 'people', payload: { row: { id, name: id } } })
+  globalThis.navigator.onLine = false
+  try {
+    saveSyncStore({ cache: state, outbox: [mutation('completed')] })
+    await act(async () => { root.render(React.createElement(Harness)) })
+    saveSyncStore({ cache: state, outbox: [mutation('other')], initialMigrationCompleted: true })
+    await act(async () => { hook.enqueueStateMutation(mutation('local')) })
+    assert.deepEqual(loadSyncStore().outbox.map(({ id }) => id).sort(), ['local', 'other'])
+    assert.equal(loadSyncStore().initialMigrationCompleted, true)
+    assert.equal(hook.pendingCount, 2)
+    await act(async () => { hook.cancelSyncMutations((row) => row.id === 'local') })
+    assert.deepEqual(loadSyncStore().outbox.map(({ id }) => id), ['other'])
+  } finally {
+    await act(async () => { root.unmount() })
+    browser.restore()
+  }
+})
+
+test('a browser that blocks storage keeps in-flight mutations in memory', async () => {
+  const browser = browserHarness()
+  const useCloudSync = await loadHook()
+  const root = createRoot(browser.createContainer())
+  const update = () => {}
+  const state = { games: [], roster: [], activeGameId: null }
+  const writes = []
+  const api = { fetchSnapshot: async () => ({}), upsertRows: async (rows) => { writes.push(rows) } }
+  let hook
+  function Harness() {
+    hook = useCloudSync(state, update, { configured: true, api })
+    return null
+  }
+  globalThis.navigator.onLine = false
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('disabled') } })
+  try {
+    await act(async () => { root.render(React.createElement(Harness)) })
+    await act(async () => {
+      for (const id of ['a', 'b']) hook.enqueueStateMutation({ id, operation: 'upsert', entity: 'people', payload: { row: { id } } })
+    })
+    assert.equal(hook.pendingCount, 2)
+    globalThis.navigator.onLine = true
+    await act(async () => { await hook.syncNow() })
+    assert.deepEqual(writes.map((rows) => rows.people[0].id), ['a', 'b'])
+    assert.equal(hook.pendingCount, 0)
+  } finally {
+    await act(async () => { root.unmount() })
+    browser.restore()
+  }
+})
+
+test('the real lobby hook survives Strict Mode, receives external snapshots and disconnects on unmount', async () => {
+  const browser = browserHarness()
+  const { useLobby } = await import('../src/lib/lobby/useLobby.js')
+  const { createLobbySession } = await import('../src/lib/lobby/session.js')
+  const options = { transportKind: 'local', probeMs: 15, timeoutMs: 1500, storage: new MemoryStorage() }
+  const root = createRoot(browser.createContainer())
+  const guest = createLobbySession({ ...options, storage: new MemoryStorage() })
+  let lobby
+  function Harness() {
+    lobby = useLobby(options)
+    return null
+  }
+  try {
+    await act(async () => { root.render(React.createElement(React.StrictMode, {}, React.createElement(Harness))) })
+    const stableActions = lobby.actions
+    await act(async () => {
+      await lobby.actions.createRoom({ gameId: 'custom', players: [{ id: 'a', name: 'Bo' }] })
+    })
+    assert.equal(lobby.role, 'host')
+    assert.equal(lobby.status, 'live')
+    await act(async () => { await guest.actions.joinRoom(lobby.room.code, { spectator: true }) })
+    assert.equal(lobby.spectators, 1)
+    assert.equal(lobby.actions, stableActions)
+    await act(async () => { await guest.actions.leave() })
+    assert.equal(lobby.spectators, 0)
+  } finally {
+    await act(async () => { root.unmount() })
+    await guest.destroy()
+    browser.restore()
+  }
+})
