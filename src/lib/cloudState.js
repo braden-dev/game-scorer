@@ -355,7 +355,9 @@ export function applyCloudSoftDelete(cache, entity, id, updatedAt, details = nul
     const personId = mutationPart(id, 'id', 'id')
     const personSnapshot = details?.person ?? details?.personSnapshot ?? null
     const priorPerson = nextRoster.find((person) => person.id === personId)
-      ?? metadataRecords(metadata, 'roster').find((person) => person.id === personId)
+      ?? personSnapshot ?? findCloudTombstone(source, 'people', personId)
+    // An older queued delete can be replayed after this person was restored.
+    if (version !== null && tombstoneVersion(priorPerson) > version) return source
     nextRoster = nextRoster.filter((person) => person.id !== personId)
     const deletedPerson = { ...personSnapshot, ...priorPerson, ...tombstone, id: personId }
     const priorCreatedAt = field(priorPerson, 'createdAt', 'created_at')
@@ -479,10 +481,16 @@ function latestRoundTombstone(metadata, gameId, roundId) {
     }, null)
 }
 
+/** Read archived records without exposing the cache's non-enumerable metadata container. */
+export function getCloudTombstones(state, entity) {
+  const group = entity === 'people' ? 'roster' : mutationEntity(entity)
+  return metadataRecords(state?.[CLOUD_METADATA], group).filter(isTombstone)
+}
+
 export function findCloudTombstone(state, entity, id, parentId = null) {
   const group = mutationEntity(entity)
-  return metadataRecords(state?.[CLOUD_METADATA], group)
-    .filter((record) => isTombstone(record) && record.id === id)
+  return getCloudTombstones(state, entity)
+    .filter((record) => record.id === id)
     .filter((record) => (
       (group !== 'gamePlayers' && group !== 'rounds')
       || parentId == null
@@ -543,7 +551,15 @@ export function toRemoteRows(state) {
   const sourceGames = rows(state?.games).filter(isSupportedGame)
   const metadata = state?.[CLOUD_METADATA] ?? {}
   const personCandidates = new Map()
+  const rosterById = new Map()
+  const archivedById = new Map()
+  for (const record of [...getCloudTombstones(state, 'people'), ...roster.filter(isTombstone)]) {
+    const prior = archivedById.get(record.id)
+    if (!prior || tombstoneVersion(record) >= tombstoneVersion(prior)) archivedById.set(record.id, record)
+  }
   for (const person of roster) {
+    if (isTombstone(person)) continue
+    rosterById.set(person.id, person)
     addPersonCandidate(personCandidates, {
       id: person.id,
       name: person.name,
@@ -592,25 +608,31 @@ export function toRemoteRows(state) {
   const games = [...liveGames, ...deletedGames]
 
   const livePeople = [...personCandidates.values()].map((person) => {
-    const tombstone = metadataRecords(metadata, 'roster')
-      .filter((record) => record.id === person.id && isTombstone(record))
-      .reduce((latest, record) => (!latest || tombstoneVersion(record) >= tombstoneVersion(latest) ? record : latest), null)
+    // A historical seat can predate a merged person or outlive an archive.
+    // Only a newer roster version may revive a person, never a membership edit.
+    const current = rosterById.get(person.id)
+    const rosterVersion = timestamp(field(current, 'updatedAt', 'updated_at'))
+    const tombstone = archivedById.get(person.id)
     const deleted = tombstone && (
-      person.sourcePriority < 2 || tombstoneVersion(tombstone) >= person.updatedAt
+      rosterVersion === null || tombstoneVersion(tombstone) >= rosterVersion
     ) ? tombstone : null
-    const createdMilliseconds = Number.isFinite(person.createdAt) ? person.createdAt : 0
+    const createdAt = field(deleted ?? current, 'createdAt', 'created_at') ?? person.createdAt
+    const name = deleted?.name ?? person.name
+    const normalizedName = tombstone?.name === name ? field(tombstone, 'normalizedName', 'normalized_name') : null
 
     return {
       id: person.id,
-      name: person.name,
-      normalized_name: normalizeName(person.name),
-      created_at: isoTimestamp(createdMilliseconds, true),
-      updated_at: isoTimestamp(deleted ? field(deleted, 'updatedAt', 'updated_at') ?? field(deleted, 'deletedAt', 'deleted_at') : person.updatedAt, true),
+      name,
+      normalized_name: normalizedName ?? normalizeName(name),
+      created_at: isoTimestamp(createdAt, true),
+      updated_at: isoTimestamp(deleted
+        ? field(deleted, 'updatedAt', 'updated_at') ?? field(deleted, 'deletedAt', 'deleted_at')
+        : rosterVersion ?? person.updatedAt, true),
       deleted_at: isoTimestamp(field(deleted, 'deletedAt', 'deleted_at')),
     }
   })
-  const deletedPeople = metadataRecords(metadata, 'roster')
-    .filter((person) => isTombstone(person) && !livePersonIds.has(person.id))
+  const deletedPeople = [...archivedById.values()]
+    .filter((person) => !livePersonIds.has(person.id))
     .map((person) => {
       const name = validRemoteName(person.name)
         ? person.name
@@ -784,7 +806,14 @@ export function toRemoteRowsDelta(state, previousState = {}, options = {}) {
       .map((person) => [person.id, person]),
   ).values()]
 
-  const remoteRows = toRemoteRows({ ...state, games: changedGames, roster: people })
+  // Object spread drops cloud metadata. Keep just the relevant person tombstones
+  // so editing a game cannot publish an archived historical seat as a live person.
+  const deltaPeople = new Set([...referencedPeople, ...changedPeople.map((row) => row.id)])
+  const tombstones = [...getCloudTombstones(previousState, 'people'), ...getCloudTombstones(state, 'people')]
+    .filter((row) => deltaPeople.has(row.id))
+  const scoped = setMetadata({ ...state, games: changedGames, roster: people }, { roster: tombstones })
+  const remoteRows = toRemoteRows(scoped)
+  remoteRows.people = remoteRows.people.filter((row) => row.deleted_at == null)
   if (options.includeGame === false) remoteRows.games = []
   return remoteRows
 }
