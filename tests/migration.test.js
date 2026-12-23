@@ -78,14 +78,36 @@ test('migration validation command includes linked lint and transactional local 
     .filter((file) => file.endsWith('.sql'))
 
   assert.match(validationScript, /\['db', 'lint', '--linked'\]/)
-  for (const migrationFile of migrationFiles) {
-    assert.match(validationScript, new RegExp(migrationFile.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
-  }
+  assert.deepEqual(migrationFiles.sort(), [
+    '20260804000100_create_scorebook.sql',
+    '20260804000200_preserve_explicit_updated_at.sql',
+    '20260804000300_monotonic_updated_at_trigger.sql',
+    '20261223000100_scorebook_game_types.sql',
+  ])
+  assert.match(validationScript, /readdir\(migrationDirectory\).*\.sort\(\)/)
+  assert.match(validationScript, /has_table_privilege/)
+  assert.match(validationScript, /exception when foreign_key_violation/)
   assert.match(validationScript, /Run the migration twice in one transaction/)
   assert.match(validationScript, /ROLLBACK;/)
   assert.match(validationScript, /live\/tombstone round-index behavior/)
   assert.match(validationScript, /explicit application timestamp/)
   assert.match(validationScript, /monotonic|regress/i)
+})
+
+test('game type lookup is read-only and enforced before the legacy check is removed', () => {
+  const sql = fs.readFileSync(path.resolve(path.dirname(migrationPath), '20261223000100_scorebook_game_types.sql'), 'utf8')
+  assert.match(sql, /create table if not exists public\.scorebook_game_types\s*\(\s*game_id text primary key/i)
+  assert.match(sql, /on conflict \(game_id\) do nothing/i)
+  for (const slug of ['farkle', 'dutch-blitz', 'three-thirteen', 'custom', 'yacht']) {
+    assert.ok(sql.includes(`('${slug}')`))
+  }
+  assert.match(sql, /alter table public\.scorebook_game_types enable row level security/i)
+  assert.match(sql, /revoke all on public\.scorebook_game_types from public, anon, authenticated/i)
+  assert.match(sql, /grant select on public\.scorebook_game_types to anon, authenticated/i)
+  assert.match(sql, /create policy .* on public\.scorebook_game_types\s+for select to anon, authenticated using \(true\)/i)
+  assert.doesNotMatch(sql, /for (insert|update|delete|all)\b/i)
+  assert.match(sql, /add constraint games_game_id_supported_fkey\s+foreign key \(game_id\) references public\.scorebook_game_types \(game_id\) not valid/i)
+  assert.match(sql, /validate constraint games_game_id_supported_fkey;\s+alter table public\.games drop constraint if exists games_game_id_check;\s+notify pgrst, 'reload schema'/i)
 })
 
 test('follow-up timestamp migration preserves explicit application versions and is rerun-safe', () => {

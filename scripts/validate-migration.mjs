@@ -1,5 +1,5 @@
 import { accessSync, constants as fsConstants } from 'node:fs'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { dirname, join, delimiter, resolve } from 'node:path'
@@ -7,11 +7,7 @@ import { fileURLToPath } from 'node:url'
 
 const scriptPath = fileURLToPath(import.meta.url)
 const repoRoot = resolve(dirname(scriptPath), '..')
-const migrationPaths = [
-  resolve(repoRoot, 'supabase/migrations/20260804000100_create_scorebook.sql'),
-  resolve(repoRoot, 'supabase/migrations/20260804000200_preserve_explicit_updated_at.sql'),
-  resolve(repoRoot, 'supabase/migrations/20260804000300_monotonic_updated_at_trigger.sql'),
-]
+const migrationDirectory = resolve(repoRoot, 'supabase/migrations')
 const linkedProjectRefPath = resolve(repoRoot, 'supabase/.temp/project-ref')
 
 function findExecutable(name) {
@@ -46,6 +42,9 @@ function run(command, args, options = {}) {
 }
 
 function assertMigrationShape(migration) {
+  if (!/add\s+constraint\s+games_game_id_supported_fkey\s+foreign key\s*\(game_id\)\s+references\s+public\.scorebook_game_types[\s\S]*?validate constraint games_game_id_supported_fkey\s*;[\s\S]*?drop constraint if exists games_game_id_check\s*;[\s\S]*?notify pgrst,\s*'reload schema'/i.test(migration)) {
+    throw new Error('migration must validate the new game type foreign key before dropping the old check')
+  }
   if (/unique\s*\(\s*game_id\s*,\s*round_index\s*\)/i.test(migration)) {
     throw new Error('migration still contains an unconditional rounds position constraint')
   }
@@ -71,6 +70,40 @@ function localValidationSql(migration, suffix) {
   return `BEGIN;
 -- Run the migration twice in one transaction to prove rerun safety.
 ${migrationSql}
+
+do $$
+declare
+  client_role text;
+begin
+  foreach client_role in array array['anon', 'authenticated'] loop
+    if not has_table_privilege(client_role, 'public.scorebook_game_types', 'SELECT')
+      or has_table_privilege(client_role, 'public.scorebook_game_types', 'INSERT, UPDATE, DELETE, TRUNCATE') then
+      raise exception 'game type access is not read-only for %', client_role;
+    end if;
+  end loop;
+  if not exists (select 1 from pg_class where oid = 'public.scorebook_game_types'::regclass and relrowsecurity)
+    or not exists (select 1 from pg_constraint where conrelid = 'public.games'::regclass
+      and conname = 'games_game_id_supported_fkey' and convalidated) then
+    raise exception 'game type RLS or validated constraint is missing';
+  end if;
+  begin
+    insert into public.games (id, game_id) values ('${escapeSqlLiteral(gameId)}_invalid', 'invalid_${suffix}');
+    raise exception 'unsupported game type was accepted';
+  exception when foreign_key_violation then null;
+  end;
+end $$;
+
+set local role anon;
+do $$
+begin
+  if (select count(*) from public.scorebook_game_types
+      where game_id in ('farkle','dutch-blitz','three-thirteen','custom','yacht')) <> 5 then
+    raise exception 'client cannot read game type capabilities';
+  end if;
+end $$;
+insert into public.games (id, game_id) values
+  ('${escapeSqlLiteral(gameId)}_custom', 'custom'), ('${escapeSqlLiteral(gameId)}_yacht', 'yacht');
+reset role;
 
 insert into public.games (id, game_id, settings)
 values ('${escapeSqlLiteral(gameId)}', 'farkle', '{}'::jsonb);
@@ -219,9 +252,15 @@ async function validateLocalSql(migration) {
 }
 
 try {
+  const migrationFiles = (await readdir(migrationDirectory)).filter((file) => file.endsWith('.sql')).sort()
+  const versions = migrationFiles.map((file) => file.match(/^(\d+)_/)?.[1])
+  if (versions.includes(undefined) || new Set(versions).size !== versions.length) {
+    throw new Error('SQL migrations must have unique numeric version prefixes')
+  }
+  const migrationPaths = migrationFiles.map((file) => join(migrationDirectory, file))
   const migration = (await Promise.all(migrationPaths.map((migrationPath) => readFile(migrationPath, 'utf8')))).join('\n')
   assertMigrationShape(migration)
-  console.log('Migration SQL validation')
+  console.log(`Migration SQL validation (${migrationFiles.length}): ${migrationFiles.join(', ')}`)
   validateLinkedLint()
   await validateLocalSql(migration)
 } catch (error) {
