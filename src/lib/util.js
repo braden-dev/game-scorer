@@ -33,19 +33,72 @@ export function relativeDate(ts) {
   return new Date(timestamp).toLocaleDateString()
 }
 
-/** Deterministic color for a player chip, derived from their id. */
-const PLAYER_COLORS = [
-  '#f97316', '#38bdf8', '#a78bfa', '#34d399',
-  '#f472b6', '#facc15', '#fb7185', '#22d3ee',
-  '#c084fc', '#4ade80', '#fbbf24', '#60a5fa',
-]
+/** Painted-wood tabletop token palette (all >= 6.7:1 against #1A120B initials). */
+export const TOKEN_COLORS = Object.freeze([
+  '#F08A4B', // Ember
+  '#6FB7E8', // Sky
+  '#B79AF2', // Plum
+  '#6FCB8E', // Clover
+  '#F28DB2', // Rose
+  '#EBC248', // Mustard
+  '#F2766B', // Coral
+  '#4CC9C0', // Lagoon
+  '#D49AE6', // Lilac
+  '#A9D46A', // Lime
+  '#F4B06A', // Apricot
+  '#8FA6F5', // Cornflower
+])
+
+export const TOKEN_SHAPES = Object.freeze([
+  'circle',
+  'rounded',
+  'hex',
+  'diamond',
+  'shield',
+  'star',
+])
+
+function fnv1a(str) {
+  let hash = 2166136261
+  for (let i = 0; i < str.length; i += 1) {
+    hash ^= str.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return hash >>> 0
+}
 
 export function playerColor(index) {
-  return PLAYER_COLORS[index % PLAYER_COLORS.length]
+  const safe = Number.isFinite(index) ? Math.abs(Math.trunc(index)) : 0
+  return TOKEN_COLORS[safe % TOKEN_COLORS.length]
+}
+
+/**
+ * Deterministic color + shape token derived from stable personId, with
+ * optional collision-probing against already taken colors in the same game.
+ */
+export function playerToken(personId, fallbackIndex = 0, takenColors = null) {
+  const key = typeof personId === 'string' && personId.trim() ? personId.trim() : null
+  const hash = key ? fnv1a(key) : Math.abs(Math.trunc(fallbackIndex || 0))
+  let colorIndex = hash % TOKEN_COLORS.length
+  if (takenColors && typeof takenColors.has === 'function') {
+    for (let step = 0; step < TOKEN_COLORS.length; step += 1) {
+      const candidate = TOKEN_COLORS[(colorIndex + step) % TOKEN_COLORS.length]
+      if (!takenColors.has(candidate)) {
+        colorIndex = (colorIndex + step) % TOKEN_COLORS.length
+        break
+      }
+    }
+  }
+  const shapeIndex = key ? (hash >>> 4) % TOKEN_SHAPES.length : (Math.abs(Math.trunc(fallbackIndex || 0)) % TOKEN_SHAPES.length)
+  return {
+    color: TOKEN_COLORS[colorIndex],
+    colorIndex,
+    shape: TOKEN_SHAPES[shapeIndex],
+  }
 }
 
 export function initials(name) {
-  const parts = name.trim().split(/\s+/).filter(Boolean)
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean)
   if (!parts.length) return '?'
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()

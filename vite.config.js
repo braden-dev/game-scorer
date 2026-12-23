@@ -5,8 +5,9 @@ import { copyFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 // GitHub Pages serves this from /<repo>/, so the deploy workflow sets
-// BUILD_BASE. Locally everything runs from the root.
+// BUILD_BASE. Locally and on Cloudflare Pages root, everything runs from '/'.
 const base = process.env.BUILD_BASE || '/'
+const deployTarget = process.env.DEPLOY_TARGET || 'github-pages'
 
 function spaFallbackPlugin() {
   let outputDirectory
@@ -16,6 +17,7 @@ function spaFallbackPlugin() {
       outputDirectory = resolve(config.root, config.build.outDir)
     },
     async writeBundle() {
+      if (deployTarget === 'cloudflare-pages') return
       if (!outputDirectory) throw new Error('Could not generate SPA fallback: output directory is unknown')
       await copyFile(resolve(outputDirectory, 'index.html'), resolve(outputDirectory, '404.html'))
     },
@@ -33,9 +35,9 @@ export default defineConfig({
       manifest: {
         name: 'Game Scorer',
         short_name: 'Scorer',
-        description: 'Score keeper for Farkle, Dutch Blitz, and 3-13.',
-        theme_color: '#0b0f16',
-        background_color: '#0b0f16',
+        description: 'Tabletop scorekeeper for Farkle, Dutch Blitz, 3-13, Yacht Dice, and Any Game — solo or live multiplayer.',
+        theme_color: '#15110E',
+        background_color: '#15110E',
         display: 'standalone',
         // Absolute, not '.' — iOS resolves a relative start_url against the
         // manifest's own location, which silently sends the installed app to
@@ -51,7 +53,8 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}'],
+        globPatterns: ['**/*.{js,css,html,png,svg,woff2,webmanifest}'],
+        navigateFallbackDenylist: [/^\/v1\//, /^\/api\//],
         cleanupOutdatedCaches: true,
       },
     }),

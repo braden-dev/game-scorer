@@ -1,13 +1,14 @@
-import { initials, playerColor } from '../lib/util.js'
+import PlayerToken from '../ui/PlayerToken.jsx'
 
-export default function PlayerChip({ player, index, size = 'md' }) {
+export default function PlayerChip({ player, index = 0, size = 'md', presence = null, ready = false, takenColors = null }) {
   return (
-    <span
-      className={`avatar ${size}`}
-      style={{ '--chip': playerColor(index) }}
-      title={player.name}
-    >
-      {initials(player.name)}
-    </span>
+    <PlayerToken
+      player={player}
+      index={index}
+      size={size}
+      presence={presence}
+      ready={ready}
+      takenColors={takenColors}
+    />
   )
 }

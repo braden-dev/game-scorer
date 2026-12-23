@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import * as esbuild from 'esbuild'
 import { fromRemoteRows, toRemoteRows } from '../src/lib/cloudState.js'
 import { enqueueMutation, loadSyncStore, mergeRemoteState, saveSyncStore } from '../src/lib/sync.js'
+import { reactSurfaceTail } from './support/reactSurface.js'
 
 class MemoryStorage {
   #values = new Map()
@@ -23,7 +24,6 @@ export const jsxs = jsx
 export function createElement(type, props, ...children) {
   return { type, props: { ...(props ?? {}), ...(children.length ? { children: children.length === 1 ? children[0] : children } : {}) } }
 }
-export default { createElement, Fragment }
 export function useState(initial) {
   const index = state.cursor++
   if (!(index in state.slots)) state.slots[index] = typeof initial === 'function' ? initial() : initial
@@ -39,6 +39,7 @@ export function useRef(current) {
 export function useEffect() {}
 export function useCallback(fn) { return fn }
 export function useMemo(factory) { return factory() }
+${reactSurfaceTail(['Fragment', 'jsx', 'jsxs', 'createElement', 'useState', 'useRef', 'useEffect', 'useCallback', 'useMemo'])}
 `
 
 const fakeReactWithEffects = fakeReact

@@ -1,20 +1,32 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="night">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0b0f16" />
-    <meta name="description" content="Score keeper for Farkle, Dutch Blitz, and 3-13. Works offline." />
+    <meta name="theme-color" content="#15110E" />
+    <meta name="description" content="Tabletop scorekeeper for Farkle, Dutch Blitz, 3-13, Yacht Dice, and Any Game — solo or live multiplayer." />
 
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Game Scorer" />
 
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
 
-    <title>Game Scorer — Farkle · Dutch Blitz · 3-13</title>
+    <script>
+      try {
+        var p = JSON.parse(localStorage.getItem('gamescorer.prefs') || '{}');
+        var t = p.theme === 'scorepad' || (p.theme === 'system' && matchMedia('(prefers-color-scheme: light)').matches) ? 'scorepad' : 'night';
+        document.documentElement.setAttribute('data-theme', t);
+        if (p.motion) document.documentElement.setAttribute('data-motion', p.motion);
+        if (p.bigNumbers) document.documentElement.setAttribute('data-big-numbers', 'true');
+        var m = document.querySelector('meta[name="theme-color"]');
+        if (m) m.setAttribute('content', t === 'scorepad' ? '#EFE6D4' : '#15110E');
+      } catch (e) {}
+    </script>
+
+    <title>Game Scorer — Tabletop Scorekeeper</title>
   </head>
   <body>
     <div id="root"></div>

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as esbuild from 'esbuild'
 import { fromRemoteRows } from '../src/lib/cloudState.js'
+import { reactSurfaceTail } from './support/reactSurface.js'
 
 const fakeReact = `
 export const Fragment = Symbol.for('fragment')
@@ -10,6 +11,7 @@ export const jsxs = jsx
 export function useState(initial) { return [typeof initial === 'function' ? initial() : initial, () => {}] }
 export function useEffect() {}
 export function useMemo(factory) { return factory() }
+${reactSurfaceTail(['Fragment', 'jsx', 'jsxs', 'useState', 'useEffect', 'useMemo'])}
 `
 
 async function loadPeople() {

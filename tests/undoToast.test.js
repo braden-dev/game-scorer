@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as esbuild from 'esbuild'
+import { reactSurfaceTail } from './support/reactSurface.js'
 
 const fakeReact = `
 const effects = globalThis.__undoToastEffects ??= []
@@ -8,6 +9,7 @@ export function useRef(current) { return { current } }
 export function useEffect(effect, dependencies) { effects.push({ effect, dependencies }) }
 export function jsx(type, props, key) { return { type, props: { ...(props ?? {}), key } } }
 export const jsxs = jsx
+${reactSurfaceTail(['useRef', 'useEffect', 'jsx', 'jsxs'])}
 `
 
 async function loadUndoToast() {

@@ -1,0 +1,179 @@
+@layer tokens, base, components, games, live, utilities;
+
+@layer tokens {
+  :root,
+  [data-theme="night"] {
+    color-scheme: dark;
+
+    /* Night Table materials: walnut, felt play-mat, card stock, brass */
+    --table: #15110E;
+    --mat: #12271F;
+    --mat-edge: #1C3A2E;
+    --card: #221B16;
+    --card-2: #2C231D;
+    --sheet: #261E18;
+    --line: #3E3228;
+    --line-soft: #2E251E;
+
+    /* Warm cream card-stock inks (WCAG AA verified) */
+    --ink: #F3E9DA;
+    --ink-dim: #CDBEA9;
+    --ink-faint: #A8977F;
+    --on-accent: #1A120B;
+
+    /* Semantic + brass trophy accent */
+    --brass: #E2B04A;
+    --silver: #C8CED6;
+    --bronze: #CD8C5B;
+    --good: #6CC48A;
+    --bad: #EE6F57;
+    --warn: #EDC14B;
+
+    /* Default game accent (Farkle Ember & Bone) */
+    --accent: #F0743A;
+    --accent-2: #F3E6CF;
+
+    /* Legacy token aliases so existing selectors inherit Night Table seamlessly */
+    --bg: var(--table);
+    --bg-elev: var(--card);
+    --bg-elev-2: var(--card-2);
+    --text: var(--ink);
+    --text-dim: var(--ink-dim);
+    --text-faint: var(--ink-faint);
+    --radius: 14px;
+    --radius-sm: 10px;
+
+    /* Elevation & tactile shadows */
+    --shadow-card: 0 1px 0 rgb(0 0 0 / 0.45), 0 8px 20px -8px rgb(0 0 0 / 0.55);
+    --shadow-sheet: 0 -14px 44px rgb(0 0 0 / 0.6);
+    --shadow-float: 0 12px 32px rgb(0 0 0 / 0.5);
+    --hilite: inset 0 1px 0 rgb(255 240 220 / 0.07);
+    --inset-mat: inset 0 2px 6px rgb(0 0 0 / 0.42), inset 0 0 0 1px rgb(255 245 230 / 0.04);
+
+    /* Subtle tactile noise grain (data URI SVG) */
+    --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+
+    /* Typography */
+    --font-display: 'Fraunces Variable', 'Iowan Old Style', Georgia, serif;
+    --font-ui: 'Rubik Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --score-scale: 1;
+    --fs-display: clamp(2.25rem, 10vw, 3.6rem);
+    --fs-h1: 1.75rem;
+    --fs-h2: 1.25rem;
+    --fs-score-xl: calc(clamp(2rem, 8vw, 2.75rem) * var(--score-scale));
+    --fs-score-l: calc(1.55rem * var(--score-scale));
+    --fs-body: 1rem;
+    --fs-label: 0.8125rem;
+    --fs-caption: 0.78rem;
+
+    /* Radii & touch comfort */
+    --r-xs: 6px;
+    --r-sm: 10px;
+    --r-md: 14px;
+    --r-lg: 20px;
+    --r-xl: 26px;
+    --r-pill: 999px;
+    --tap-min: 44px;
+
+    /* Motion tokens (damped-spring linear() curves) */
+    --dur-instant: 90ms;
+    --dur-quick: 160ms;
+    --dur-base: 240ms;
+    --dur-slow: 400ms;
+    --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+    --spring-snappy: linear(0, 0.084, 0.262, 0.464, 0.641, 0.793, 0.905, 0.979, 1.022, 1.041, 1.046, 1.042, 1.034, 1.025, 1.016, 1.009, 1.004, 1.001, 0.999, 0.998, 0.998, 0.998, 0.998, 0.999, 1);
+    --spring-sheet: linear(0, 0.043, 0.138, 0.255, 0.376, 0.489, 0.584, 0.672, 0.745, 0.805, 0.852, 0.89, 0.919, 0.941, 0.958, 0.97, 0.979, 0.986, 0.99, 0.994, 0.996, 0.998, 0.999, 0.999, 1);
+    --spring-bouncy: linear(0, 0.055, 0.189, 0.368, 0.553, 0.741, 0.904, 1.035, 1.127, 1.182, 1.205, 1.201, 1.18, 1.146, 1.107, 1.067, 1.031, 1.002, 0.98, 0.966, 0.959, 0.958, 0.961, 0.967, 0.975, 0.983, 0.991, 0.998, 1.003, 1.006, 1.008, 1.009, 1.008, 1.007, 1.006, 1.004, 1.002, 1.001, 1, 0.999, 1);
+    --spring-gentle: linear(0, 0.039, 0.124, 0.234, 0.351, 0.462, 0.559, 0.648, 0.723, 0.782, 0.833, 0.874, 0.905, 0.93, 0.949, 0.963, 0.974, 0.982, 0.988, 0.992, 0.995, 0.997, 0.998, 0.999, 1);
+    --dur-spring-snappy: 430ms;
+    --dur-spring-sheet: 380ms;
+    --dur-spring-bouncy: 755ms;
+    --dur-spring-gentle: 545ms;
+  }
+
+  /* Optional Light Theme: "Scorepad" (warm ruled paper + graphite ink) */
+  [data-theme="scorepad"] {
+    color-scheme: light;
+    --table: #EFE6D4;
+    --mat: #FBF6EA;
+    --mat-edge: #D5C8B0;
+    --card: #FFFBF2;
+    --card-2: #F3EBDB;
+    --sheet: #FFFBF2;
+    --line: #D4C7B2;
+    --line-soft: #E5DACA;
+    --ink: #2A2019;
+    --ink-dim: #5A4A3C;
+    --ink-faint: #76644F;
+    --on-accent: #FFFBF2;
+    --brass: #8A5F10;
+    --silver: #5D6773;
+    --bronze: #8A4F26;
+    --good: #2E7D4F;
+    --bad: #B23A2A;
+    --warn: #8A5F10;
+    --shadow-card: 0 1px 0 rgb(42 32 25 / 0.08), 0 6px 16px -8px rgb(42 32 25 / 0.16);
+    --shadow-sheet: 0 -10px 36px rgb(42 32 25 / 0.22);
+    --shadow-float: 0 10px 28px rgb(42 32 25 / 0.18);
+    --hilite: inset 0 1px 0 rgb(255 255 255 / 0.8);
+    --inset-mat: inset 0 1px 3px rgb(42 32 25 / 0.09), inset 0 0 0 1px rgb(42 32 25 / 0.08);
+    --grain: none;
+  }
+
+  /* Per-game signature themes */
+  [data-game="farkle"] {
+    --accent: #F0743A;
+    --accent-2: #F3E6CF;
+  }
+  [data-game="dutch-blitz"] {
+    --accent: #E9B52F;
+    --accent-2: #C2412D;
+  }
+  [data-game="three-thirteen"] {
+    --accent: #A48AF0;
+    --accent-2: #D9B45A;
+  }
+  [data-game="custom"] {
+    --accent: #3FB8A5;
+    --accent-2: #E8E4DA;
+  }
+  [data-game="yacht"] {
+    --accent: #5EA8F0;
+    --accent-2: #F1EEE6;
+  }
+
+  [data-theme="scorepad"] [data-game="farkle"] { --accent: #B4501A; }
+  [data-theme="scorepad"] [data-game="dutch-blitz"] { --accent: #8A6200; }
+  [data-theme="scorepad"] [data-game="three-thirteen"] { --accent: #6A4FC2; }
+  [data-theme="scorepad"] [data-game="custom"] { --accent: #1D776B; }
+  [data-theme="scorepad"] [data-game="yacht"] { --accent: #2D69AD; }
+
+  :root[data-big-numbers="true"] {
+    --score-scale: 1.25;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion="full"]) {
+      --dur-instant: 1ms;
+      --dur-quick: 1ms;
+      --dur-base: 1ms;
+      --dur-slow: 1ms;
+      --dur-spring-snappy: 1ms;
+      --dur-spring-sheet: 1ms;
+      --dur-spring-bouncy: 1ms;
+      --dur-spring-gentle: 1ms;
+    }
+  }
+
+  :root[data-motion="reduced"] {
+    --dur-instant: 1ms;
+    --dur-quick: 1ms;
+    --dur-base: 1ms;
+    --dur-slow: 1ms;
+    --dur-spring-snappy: 1ms;
+    --dur-spring-sheet: 1ms;
+    --dur-spring-bouncy: 1ms;
+    --dur-spring-gentle: 1ms;
+  }
+}

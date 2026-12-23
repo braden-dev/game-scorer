@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as esbuild from 'esbuild'
+import { reactSurfaceTail } from './support/reactSurface.js'
 
 const fakeReact = `
 const state = globalThis.__newGameReactState ??= { slots: [], cursor: 0 }
@@ -15,6 +16,7 @@ export function useState(initial) {
   return [state.slots[index], (value) => { state.slots[index] = typeof value === 'function' ? value(state.slots[index]) : value }]
 }
 export function useMemo(factory) { return factory() }
+${reactSurfaceTail(['Fragment', 'jsx', 'jsxs', 'useState', 'useMemo'])}
 `
 
 async function loadNewGame() {
