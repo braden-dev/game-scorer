@@ -1,0 +1,204 @@
+/*
+ * Page layouts for the roster manager: New Game picker, People tab, and the
+ * Player Card header / archived state. Building blocks live in components.css.
+ */
+@layer components {
+  /* ---------- New Game: crews bar, picker head, save-as-crew ---------- */
+
+  .newgame .crew-bar { display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0 0 12px; }
+  .crew-bar-label {
+    flex: none;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+  }
+  .crew-bar-scroll {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    gap: 7px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    padding: 2px 2px 4px;
+    scrollbar-width: none;
+    mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
+  }
+  .crew-bar-scroll::-webkit-scrollbar { display: none; }
+  .crew-bar .chip { flex: none; min-height: 36px; padding: 6px 13px; }
+
+  .picker-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 12px;
+    margin: 14px 0 8px;
+  }
+  .picker-head .hint { margin: 0; }
+  .manage-people-link { flex: none; padding: 4px 0; font-size: 13px; }
+  .roster-more { margin-top: 10px; }
+
+  .save-crew-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 34px;
+    margin: -4px 0 4px;
+    padding: 5px 12px;
+    border: 1px dashed color-mix(in srgb, var(--brass) 55%, var(--line));
+    border-radius: var(--r-pill);
+    background: transparent;
+    color: var(--brass);
+    font-size: 13px;
+    font-weight: 600;
+    transition: background-color var(--dur-quick), transform var(--dur-instant);
+  }
+  .save-crew-btn:hover { background: color-mix(in srgb, var(--brass) 10%, transparent); }
+  .save-crew-btn:active { transform: scale(0.97); }
+  .save-crew-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: -4px 0 6px;
+    padding: 10px;
+    border: 1px solid color-mix(in srgb, var(--brass) 35%, var(--line-soft));
+    border-radius: var(--r-sm);
+    background: color-mix(in srgb, var(--brass) 7%, var(--card-2));
+    animation: rise-in var(--dur-spring-snappy) var(--spring-snappy) both;
+  }
+  .save-crew-form input { flex: 1 1 110px; min-width: 0; padding: 8px 11px; }
+  .save-crew-form .btn { flex: none; }
+  .save-crew-form .hint { flex-basis: 100%; margin: 0; }
+  .lineup-saved { display: flex; align-items: center; gap: 6px; margin: -4px 0 4px; font-size: 12.5px; color: var(--good); }
+  .lineup-saved strong { color: var(--ink); }
+
+  .person-search-archived { display: grid; gap: 7px; }
+  .person-search-result.restore {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ink);
+    border-color: color-mix(in srgb, var(--brass) 55%, var(--line));
+    background: color-mix(in srgb, var(--brass) 10%, var(--card-2));
+  }
+  .person-search-result.restore svg { flex: none; color: var(--brass); }
+
+  /* ---------- People tab ---------- */
+
+  .add-person-btn {
+    gap: 6px;
+    min-height: 42px;
+    padding: 8px 15px 8px 12px;
+    border-radius: var(--r-pill);
+    white-space: nowrap;
+    box-shadow: var(--hilite), 0 6px 16px -8px color-mix(in srgb, var(--brass) 75%, transparent);
+  }
+  .add-person-btn[aria-expanded="true"] { filter: saturate(0.8) brightness(0.95); }
+
+  .add-person-bar {
+    display: grid;
+    gap: 10px;
+    margin: 0 0 16px;
+    padding: 12px;
+    border: 1px solid color-mix(in srgb, var(--brass) 35%, var(--line-soft));
+    border-radius: var(--r-md);
+    background: var(--card);
+    box-shadow: var(--hilite), var(--shadow-card);
+    animation: rise-in var(--dur-spring-snappy) var(--spring-snappy) both;
+  }
+  .add-person-row { display: flex; gap: 8px; }
+  .add-person-row input { flex: 1; min-width: 0; }
+  .add-person-row .btn { flex: none; }
+  .add-person-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: 13px; color: var(--ink-dim); }
+  .add-person-note > svg { flex: none; }
+  .add-person-note > span { flex: 1 1 180px; min-width: 0; }
+  .add-person-note.warn { color: var(--warn); }
+  .add-person-note.warn strong { color: var(--ink); }
+  .add-person-note.ok > svg { color: var(--good); }
+  .add-person-note.restore > svg { color: var(--brass); }
+  .add-person-note .btn { flex: none; gap: 6px; }
+
+  .dupe-notice {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: -4px 0 14px;
+    padding: 10px 12px;
+    border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+    border-radius: var(--r-sm);
+    background: color-mix(in srgb, var(--warn) 9%, var(--card));
+    font-size: 13px;
+    color: var(--ink-dim);
+  }
+  .dupe-notice > svg { flex: none; color: var(--warn); }
+  .dupe-notice > span { flex: 1; min-width: 0; }
+  .dupe-notice .link-btn { flex: none; }
+
+  .crews-shelf { margin: 0 0 4px; }
+  .crews-shelf .section-title { align-items: center; margin: 4px 0 10px; }
+  .crews-shelf .section-title > svg { color: var(--brass); }
+
+  .directory-group-title { align-items: center; margin: 22px 0 0; }
+  .directory-group-title.pinned { color: var(--brass); }
+  .directory-group-title small { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .directory-group-title + .directory-list { margin-top: 10px; }
+  .directory-groups > .directory-group:first-child > .directory-group-title { margin-top: 8px; }
+
+  .directory-card.has-star { display: flex; align-items: center; }
+  .directory-card.has-star .directory-open { flex: 1; min-width: 0; padding-right: 4px; }
+  .directory-card .star-btn { margin-right: 8px; }
+  .directory-card.is-pinned {
+    border-color: color-mix(in srgb, var(--brass) 38%, var(--line-soft));
+    background: linear-gradient(90deg, color-mix(in srgb, var(--brass) 8%, var(--card)), var(--card) 65%);
+  }
+  .directory-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* On phones the star is the trailing affordance; drop the chevron so stats keep their line. */
+  @media (max-width: 420px) {
+    .directory-card.has-star .directory-arrow { display: none; }
+  }
+
+  /* ---------- Player Card header & archived recovery ---------- */
+
+  .person-head .view-sub { flex: 1; min-width: 0; }
+  .person-head .head-actions { flex: none; }
+  .manage-btn { gap: 6px; min-height: var(--tap-min); padding: 6px 14px 6px 11px; border-radius: var(--r-pill); }
+  @media (max-width: 420px) {
+    .person-head:has(.head-actions) .view-sub { display: none; }
+  }
+
+  .archived-card {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    padding: 26px 18px 22px;
+    text-align: center;
+    border: 1.5px dashed var(--line);
+    border-radius: var(--r-lg);
+    background: radial-gradient(120% 85% at 50% 0%, color-mix(in srgb, var(--brass) 10%, var(--card)), var(--card) 70%);
+    box-shadow: var(--hilite), var(--shadow-card);
+  }
+  .archived-token { filter: saturate(0.4) sepia(0.2); opacity: 0.9; }
+  .archived-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-pill);
+    background: var(--card-2);
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+  }
+  .archived-card .player-card-name { margin: 0; }
+  .archived-card-copy { max-width: 36ch; margin: 0; font-size: 14px; color: var(--ink-dim); }
+  .archived-card-stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; font-size: 13px; color: var(--ink-faint); }
+  .archived-card-stats strong { margin-right: 3px; font-size: 16px; font-variant-numeric: tabular-nums; color: var(--ink); }
+  .restore-person-btn { width: min(100%, 280px); margin-top: 6px; border-radius: var(--r-pill); }
+  .archived-person .archived-card + .stats-section { margin-top: 22px; }
+}

@@ -1,0 +1,381 @@
+/*
+ * Roster-manager building blocks: brass favorite stars, roster chips, crew
+ * chips/cards, the archived drawer, and the Manage Person sheet. Night Table
+ * (walnut / felt / brass) by default, with Scorepad overrides where ink or
+ * glow needs to change.
+ */
+@layer components {
+  /* Ink that sits on a brass fill: dark on Night Table brass, cream on Scorepad's deep brass. */
+  :root,
+  [data-theme="night"] { --brass-ink: #1A120B; }
+  [data-theme="scorepad"] { --brass-ink: #FFFBF2; }
+
+  /* Scoped AA fix: Scorepad brass (#8A5F10) needs cream ink, not #1A120B (3.3:1). */
+  [data-theme="scorepad"] :is(.add-person-btn, .restore-btn, .restore-person-btn, .add-person-note .btn).brass {
+    color: var(--brass-ink);
+  }
+
+  /* ---------- favorite star (brass pin) ---------- */
+
+  .star-btn {
+    --star-size: 40px;
+    flex: none;
+    width: var(--star-size);
+    height: var(--star-size);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border-radius: 50%;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ink-faint);
+    transition: color var(--dur-quick), background-color var(--dur-quick), border-color var(--dur-quick), transform var(--dur-instant);
+  }
+  .star-btn svg {
+    fill: transparent;
+    stroke-width: 1.8;
+    transition: fill var(--dur-quick), filter var(--dur-quick), transform var(--dur-spring-bouncy) var(--spring-bouncy);
+  }
+  .star-btn:hover { color: var(--brass); border-color: color-mix(in srgb, var(--brass) 35%, transparent); }
+  .star-btn:active { transform: scale(0.9); }
+  .star-btn:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+  .star-btn.on {
+    color: var(--brass);
+    background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--brass) 24%, transparent), transparent 70%);
+  }
+  .star-btn.on svg {
+    fill: currentColor;
+    transform: rotate(-8deg) scale(1.08);
+    filter: drop-shadow(0 0 5px color-mix(in srgb, var(--brass) 60%, transparent));
+  }
+  [data-theme="scorepad"] .star-btn.on svg { filter: none; }
+
+  /* Header variant keeps the square 44px icon-button footprint. */
+  .star-btn.icon-btn { --star-size: var(--tap-min); border-radius: var(--r-sm); border-color: var(--line-soft); }
+  .star-btn.icon-btn.on {
+    border-color: color-mix(in srgb, var(--brass) 55%, transparent);
+    background: color-mix(in srgb, var(--brass) 13%, transparent);
+  }
+
+  /* ---------- roster chips (New Game picker): tap = seat, nothing else ---------- */
+
+  .roster-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    max-width: 100%;
+    min-height: 40px;
+    padding: 4px 14px 4px 5px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-pill);
+    background: var(--card-2);
+    color: var(--ink-dim);
+    font-size: 14px;
+    font-weight: 600;
+    box-shadow: var(--hilite);
+    transition: color var(--dur-quick), border-color var(--dur-quick), background-color var(--dur-quick), transform var(--dur-instant);
+  }
+  .roster-chip .token { --size: 28px; }
+  .roster-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .roster-chip:hover {
+    color: var(--ink);
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 8%, var(--card-2));
+  }
+  .roster-chip:active { transform: scale(0.96); }
+  .roster-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .roster-chip.is-pinned {
+    color: var(--ink);
+    border-color: color-mix(in srgb, var(--brass) 55%, var(--line));
+    background: linear-gradient(180deg, color-mix(in srgb, var(--brass) 13%, var(--card-2)), var(--card-2));
+  }
+  .roster-star { flex: none; margin-left: -2px; color: var(--brass); fill: currentColor; }
+
+  /* ---------- crews: quick-seat chips, token stacks, shelf cards ---------- */
+
+  .crew-chip {
+    color: var(--ink);
+    border-color: color-mix(in srgb, var(--brass) 42%, var(--line));
+    background: linear-gradient(180deg, color-mix(in srgb, var(--brass) 12%, var(--card-2)), var(--card-2));
+    box-shadow: var(--hilite);
+  }
+  .crew-chip svg { flex: none; color: var(--brass); }
+  .crew-chip:hover:not(:disabled) { border-color: var(--brass); color: var(--ink); }
+  .crew-chip.active {
+    border-color: color-mix(in srgb, var(--good) 60%, transparent);
+    background: color-mix(in srgb, var(--good) 14%, var(--card-2));
+  }
+  .crew-chip.active svg { color: var(--good); }
+
+  .crew-stack { display: inline-flex; align-items: center; flex: none; }
+  .crew-stack > * + * { margin-left: -6px; }
+  .crew-stack .token { box-shadow: 0 0 0 2px var(--mat), 0 2px 5px rgb(0 0 0 / 0.3); }
+  .crew-more {
+    position: relative;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--ink-dim);
+    background: var(--card-2);
+    border: 1px solid var(--line);
+    box-shadow: 0 0 0 2px var(--mat);
+  }
+
+  .crew-list {
+    list-style: none;
+    margin: 0;
+    padding: 2px 2px 6px;
+    display: flex;
+    gap: 10px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+  }
+  .crew-list::-webkit-scrollbar { display: none; }
+  .crew-card { flex: 0 0 auto; width: min(250px, 78vw); scroll-snap-align: start; }
+  .crew-card-open {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 12px 12px 12px 13px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--mat-edge);
+    background-color: var(--mat);
+    background-image: var(--grain);
+    box-shadow: var(--inset-mat);
+    color: var(--ink);
+    text-align: left;
+    transition: border-color var(--dur-quick), transform var(--dur-instant);
+  }
+  button.crew-card-open:hover { border-color: color-mix(in srgb, var(--brass) 55%, var(--mat-edge)); }
+  button.crew-card-open:active { transform: scale(0.98); }
+  button.crew-card-open:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+  .crew-card-info { display: grid; gap: 1px; min-width: 0; flex: 1; }
+  .crew-card-info strong { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .crew-card-info span { font-size: 12px; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .crew-card-edit { flex: none; color: var(--ink-faint); }
+
+  .crew-empty {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 13px 14px;
+    border-radius: var(--r-md);
+    border: 1.5px dashed color-mix(in srgb, var(--brass) 45%, var(--line));
+    background: color-mix(in srgb, var(--brass) 6%, transparent);
+    color: var(--ink);
+    text-align: left;
+    transition: background-color var(--dur-quick), transform var(--dur-instant);
+  }
+  .crew-empty:hover:not(:disabled) { background: color-mix(in srgb, var(--brass) 11%, transparent); }
+  .crew-empty:active:not(:disabled) { transform: scale(0.99); }
+  .crew-empty-icon {
+    flex: none;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--brass);
+    background: color-mix(in srgb, var(--brass) 16%, var(--card-2));
+  }
+  .crew-empty-copy { display: grid; gap: 1px; min-width: 0; }
+  .crew-empty-copy strong { color: var(--brass); font-size: 14.5px; }
+  .crew-empty-copy small { color: var(--ink-faint); font-size: 12.5px; }
+
+  /* Crew editor sheet */
+  .crew-editor-form { display: grid; gap: 14px; }
+  .field-stack { display: grid; gap: 6px; }
+  .field-stack > span { font-size: 13px; font-weight: 600; color: var(--ink-dim); }
+  .crew-picker { display: flex; flex-wrap: wrap; gap: 8px; }
+  .crew-pick {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+    min-height: var(--tap-min);
+    padding: 5px 10px 5px 6px;
+    border-radius: var(--r-pill);
+    border: 1px solid var(--line);
+    background: var(--card-2);
+    color: var(--ink-dim);
+    font-size: 14px;
+    font-weight: 600;
+    transition: border-color var(--dur-quick), background-color var(--dur-quick), color var(--dur-quick), transform var(--dur-instant);
+  }
+  .crew-pick:active { transform: scale(0.96); }
+  .crew-pick:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+  .crew-pick-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .crew-pick-check {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--brass-ink);
+    background: var(--brass);
+    opacity: 0;
+    transform: scale(0.4);
+    transition: opacity var(--dur-quick), transform var(--dur-spring-snappy) var(--spring-snappy);
+  }
+  .crew-pick.on {
+    color: var(--ink);
+    border-color: var(--brass);
+    background: color-mix(in srgb, var(--brass) 15%, var(--card-2));
+  }
+  .crew-pick.on .crew-pick-check { opacity: 1; transform: none; }
+  .crew-editor-hint { margin: 0; }
+  .crew-delete.armed {
+    background: color-mix(in srgb, var(--bad) 14%, transparent);
+    border-color: color-mix(in srgb, var(--bad) 50%, transparent);
+  }
+
+  /* ---------- archived drawer (quiet, dashed, brass Restore) ---------- */
+
+  .archived-drawer {
+    margin-top: 26px;
+    border: 1.5px dashed var(--line);
+    border-radius: var(--r-md);
+    background: color-mix(in srgb, var(--card) 50%, transparent);
+  }
+  .archived-toggle {
+    width: 100%;
+    min-height: 58px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 11px 14px;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    color: var(--ink-dim);
+    text-align: left;
+  }
+  .archived-toggle:focus-visible { outline: 2px solid var(--brass); outline-offset: -2px; }
+  .archived-toggle-icon {
+    flex: none;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink-faint);
+    background: var(--card-2);
+  }
+  .archived-toggle-copy { flex: 1; min-width: 0; display: grid; gap: 1px; }
+  .archived-toggle-copy strong { font-size: 14.5px; color: var(--ink-dim); }
+  .archived-toggle-copy small { font-size: 12.5px; color: var(--ink-faint); }
+  .archived-chevron { flex: none; color: var(--ink-faint); transition: transform var(--dur-base) var(--ease-standard); }
+  .archived-drawer.open .archived-chevron { transform: rotate(180deg); }
+  .archived-body { padding: 0 12px 12px; animation: rise-in var(--dur-spring-gentle) var(--spring-gentle) both; }
+  .archived-note { margin: 0 2px 10px; font-size: 13px; color: var(--ink-faint); }
+  .archived-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .archived-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 8px 6px 10px;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--line-soft);
+    background: color-mix(in srgb, var(--card-2) 65%, transparent);
+  }
+  .archived-open {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink-dim);
+    text-align: left;
+  }
+  .archived-open .token { filter: saturate(0.35) brightness(0.92); opacity: 0.85; }
+  .archived-info { display: grid; min-width: 0; }
+  .archived-info strong { font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .archived-info span { font-size: 12px; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .restore-btn { flex: none; gap: 6px; border-radius: var(--r-pill); padding: 5px 13px; }
+
+  /* ---------- Manage Person sheet & merge preview ---------- */
+
+  .manage-person .modal-body { display: grid; gap: 0; padding-top: 4px; }
+  .manage-section { display: grid; gap: 10px; padding: 16px 0; border-bottom: 1px solid var(--line-soft); }
+  .manage-section:last-child { border-bottom: 0; }
+  .manage-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-ui);
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: 0;
+    color: var(--ink);
+  }
+  .manage-title svg { flex: none; color: var(--brass); }
+  .manage-copy { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--ink-dim); }
+  .manage-rename { display: flex; gap: 8px; }
+  .manage-rename input { flex: 1; min-width: 0; }
+  .manage-rename input[aria-invalid="true"] {
+    border-color: var(--bad);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 22%, transparent);
+  }
+  .field-error { margin: 0; font-size: 13px; font-weight: 600; color: var(--bad); }
+  .manage-warn { margin: 0; }
+
+  .merge-preview {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 11px 12px;
+    border-radius: var(--r-sm);
+    border: 1px solid color-mix(in srgb, var(--brass) 45%, transparent);
+    background: linear-gradient(135deg, color-mix(in srgb, var(--brass) 16%, var(--card-2)), color-mix(in srgb, var(--brass) 5%, var(--card-2)));
+    color: var(--ink-dim);
+    font-size: 13.5px;
+    line-height: 1.45;
+    animation: rise-in var(--dur-spring-gentle) var(--spring-gentle) both;
+  }
+  .merge-preview svg { flex: none; margin-top: 2px; color: var(--brass); }
+  .merge-preview p { margin: 0; min-width: 0; }
+  .merge-preview strong { display: block; color: var(--ink); }
+  .merge-preview.blocked {
+    border-color: color-mix(in srgb, var(--bad) 50%, transparent);
+    background: color-mix(in srgb, var(--bad) 10%, var(--card-2));
+  }
+  .merge-preview.blocked svg { color: var(--bad); }
+  .merge-confirm { display: flex; flex-wrap: wrap; gap: 8px; }
+  .merge-confirm .merge-go { flex: 1 1 200px; }
+  .merge-arm { justify-self: start; }
+
+  .archive-zone {
+    margin-top: 12px;
+    padding: 14px;
+    border: 1.5px dashed var(--line);
+    border-radius: var(--r-md);
+    background: color-mix(in srgb, var(--card-2) 45%, transparent);
+  }
+  .manage-section.archive-zone:last-child { border-bottom: 1.5px dashed var(--line); }
+  .manage-safe { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--good); }
+  .archive-btn {
+    justify-self: start;
+    color: var(--ink);
+    border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
+    background: color-mix(in srgb, var(--warn) 10%, var(--card-2));
+  }
+  .archive-btn:hover:not(:disabled) { border-color: var(--warn); }
+}
