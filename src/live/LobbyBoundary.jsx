@@ -82,13 +82,16 @@ export default function LobbyBoundary({
     const shareUrl = activeCode
       ? hrefForRoute({ type: 'lobby', code: activeCode }, { origin: origin || undefined })
       : undefined
+    const localOnly = lobby.transportKind === 'local'
     return (
       <LiveTableShell
         lobby={lobby}
         roster={roster}
         view={route?.view}
         shareUrl={shareUrl}
-        onAddPerson={onAddPerson}
+        onAddPerson={localOnly
+          ? (name) => ({ id: `p_demo_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`, name })
+          : onAddPerson}
         onExit={async () => {
           try { await lobby.actions.leave() } catch {}
           onExit?.()
@@ -111,7 +114,9 @@ export default function LobbyBoundary({
     const trimmed = hostName.trim()
     if (trimmed) {
       const existing = activeRoster.find((p) => p.name.trim().toLowerCase() === trimmed.toLowerCase())
-      const host = existing || onAddPerson?.(trimmed) || { id: `p_host_${Date.now().toString(36)}`, name: trimmed }
+      const host = localDemo
+        ? { id: `p_demo_${Date.now().toString(36)}`, name: trimmed }
+        : (existing || onAddPerson?.(trimmed) || { id: `p_host_${Date.now().toString(36)}`, name: trimmed })
       if (!players.some((p) => p.id === host.id)) players = [host, ...players]
     } else if (players.length === 0) {
       players = [{ id: `p_host_${Date.now().toString(36)}`, name: 'Host' }]
