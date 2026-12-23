@@ -4,38 +4,44 @@
     (radius 205 around 256,256) so Android can crop it to any shape.
   -->
   <defs>
-    <linearGradient id="orange" x1="0" y1="0" x2="0.3" y2="1">
-      <stop offset="0" stop-color="#fdba74"/>
-      <stop offset="0.45" stop-color="#f97316"/>
-      <stop offset="1" stop-color="#ea580c"/>
-    </linearGradient>
-    <linearGradient id="violet" x1="0" y1="0" x2="0.3" y2="1">
-      <stop offset="0" stop-color="#c4b5fd"/>
-      <stop offset="1" stop-color="#8b5cf6"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="0.5" cy="0.35" r="0.7">
-      <stop offset="0" stop-color="#1e2b45"/>
-      <stop offset="1" stop-color="#0b0f16"/>
+    <radialGradient id="walnut" cx="0.5" cy="0.35" r="0.7">
+      <stop offset="0" stop-color="#281F18"/>
+      <stop offset="1" stop-color="#15110E"/>
     </radialGradient>
+    <radialGradient id="felt" cx="0.5" cy="0.4" r="0.6">
+      <stop offset="0" stop-color="#1A3A2D"/>
+      <stop offset="1" stop-color="#10221B"/>
+    </radialGradient>
+    <linearGradient id="ivory" x1="0" y1="0" x2="0.25" y2="1">
+      <stop offset="0" stop-color="#FFF9EE"/>
+      <stop offset="0.55" stop-color="#F3E6CF"/>
+      <stop offset="1" stop-color="#DFC8A4"/>
+    </linearGradient>
+    <linearGradient id="brass" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#F7D57E"/>
+      <stop offset="0.5" stop-color="#E2B04A"/>
+      <stop offset="1" stop-color="#B58024"/>
+    </linearGradient>
   </defs>
 
-  <rect width="512" height="512" fill="url(#glow)"/>
+  <rect width="512" height="512" fill="url(#walnut)"/>
+  <circle cx="256" cy="256" r="188" fill="url(#felt)" stroke="#E2B04A" stroke-opacity="0.35" stroke-width="4"/>
 
-  <g transform="translate(298 292) rotate(14)">
-    <rect x="0" y="0" width="96" height="96" rx="22" fill="url(#violet)"/>
-    <circle cx="48" cy="48" r="11" fill="#1e1b3a"/>
-    <circle cx="24" cy="24" r="11" fill="#1e1b3a"/>
-    <circle cx="72" cy="72" r="11" fill="#1e1b3a"/>
+  <g transform="translate(278 272) rotate(13)">
+    <rect x="0" y="0" width="98" height="98" rx="22" fill="url(#brass)"/>
+    <circle cx="26" cy="26" r="10.5" fill="#2A1A0E"/>
+    <circle cx="49" cy="49" r="10.5" fill="#2A1A0E"/>
+    <circle cx="72" cy="72" r="10.5" fill="#2A1A0E"/>
   </g>
 
-  <g transform="translate(132 142) rotate(-8)">
-    <rect x="0" y="0" width="172" height="172" rx="38" fill="url(#orange)"/>
-    <g fill="#3d1a06">
-      <circle cx="48" cy="48" r="17"/>
-      <circle cx="124" cy="48" r="17"/>
-      <circle cx="86" cy="86" r="17"/>
-      <circle cx="48" cy="124" r="17"/>
-      <circle cx="124" cy="124" r="17"/>
+  <g transform="translate(132 140) rotate(-9)">
+    <rect x="0" y="0" width="168" height="168" rx="36" fill="url(#ivory)"/>
+    <g fill="#2A1A12">
+      <circle cx="47" cy="47" r="15.5"/>
+      <circle cx="121" cy="47" r="15.5"/>
+      <circle cx="84" cy="84" r="16.5" fill="#F0743A"/>
+      <circle cx="47" cy="121" r="15.5"/>
+      <circle cx="121" cy="121" r="15.5"/>
     </g>
   </g>
 </svg>

@@ -8,6 +8,7 @@ import { clone, loadSyncStore } from './lib/sync.js'
 import { filterRowsAlreadyInCloud, findCloudTombstone, mergeMigrationState, stampMigrationRows, toRemoteRows, toRemoteRowsDelta } from './lib/cloudState.js'
 import { useCloudSync } from './lib/useCloudSync.js'
 import { navigate, readRoute, subscribeToRoutes } from './lib/router.js'
+import MotionRoot from './ui/MotionRoot.jsx'
 import Home from './components/Home.jsx'
 import NewGame from './components/NewGame.jsx'
 import GameView from './components/GameView.jsx'
@@ -16,8 +17,10 @@ import PersonPage from './components/PersonPage.jsx'
 import Games from './components/Games.jsx'
 import Leaderboard from './components/Leaderboard.jsx'
 import DataPanel from './components/DataPanel.jsx'
+import QuickSettings from './components/QuickSettings.jsx'
 import InstallBanner from './components/InstallBanner.jsx'
 import UndoToast from './components/UndoToast.jsx'
+import LobbyBoundary from './live/LobbyBoundary.jsx'
 
 const UNDO_WINDOW_MS = 10_000
 
@@ -114,8 +117,14 @@ function restoreExpectedTombstone(entity, id, parentId, fallbackAt) {
   }
 }
 
-export function AppShell({ content, undoToast }) {
-  return <>{content}{undoToast}</>
+export function AppShell({ content, undoToast, settingsModal = null }) {
+  return (
+    <MotionRoot>
+      {content}
+      {undoToast}
+      {settingsModal}
+    </MotionRoot>
+  )
 }
 
 export default function App() {
@@ -124,6 +133,8 @@ export default function App() {
   const [newGameId, setNewGameId] = useState(null)
   const [route, setRoute] = useState(() => readRoute())
   const [showData, setShowData] = useState(false)
+  const [showSettings, setShowSettings] = useState(false)
+  const [pendingLobbyCreate, setPendingLobbyCreate] = useState(null)
   const stateRef = useRef(state)
   const migrationStartedRef = useRef(false)
   const migrationRetryBlockedRef = useRef(null)
@@ -352,6 +363,55 @@ export default function App() {
     setNewGameId(null)
     navigate({ type: 'game', id: game.id })
   }
+
+  const startLiveGame = (gameId, players, settings) => {
+    setNewGameId(null)
+    setPendingLobbyCreate({
+      gameId,
+      players: players.map((p) => ({ id: p.id, name: p.name })),
+      settings,
+      publishToScorebook: true,
+    })
+    navigate({ type: 'lobby' })
+  }
+
+  const startLocalDemo = () => {
+    setNewGameId(null)
+    setPendingLobbyCreate({
+      gameId: 'farkle',
+      players: [
+        { id: 'p_demo_sam', name: 'Sam' },
+        { id: 'p_demo_jo', name: 'Jo' },
+      ],
+      transportKind: 'local',
+      publishToScorebook: false,
+    })
+    navigate({ type: 'lobby' })
+  }
+
+  const publishLobbyGame = useCallback(async (finishedGame) => {
+    if (!finishedGame?.id || !getGameDef(finishedGame.gameId)) {
+      return { ok: false, error: 'Unsupported game record.' }
+    }
+    const now = Date.now()
+    const cleanGame = {
+      ...snapshot(finishedGame),
+      updatedAt: nextVersion(now, finishedGame.updatedAt),
+    }
+    applyMutation((prev) => {
+      const existingRosterIds = new Set(prev.roster.map((p) => p.id))
+      const missingPeople = (cleanGame.players ?? [])
+        .filter((p) => p?.id && !existingRosterIds.has(p.id))
+        .map((p) => ({ id: p.id, name: p.name, createdAt: now, updatedAt: now }))
+      const roster = missingPeople.length ? [...prev.roster, ...missingPeople] : prev.roster
+      const exists = prev.games.some((g) => g.id === cleanGame.id)
+      const games = exists
+        ? prev.games.map((g) => (g.id === cleanGame.id ? cleanGame : g))
+        : [...prev.games, cleanGame]
+      return { ...prev, roster, games }
+    }, stateChangeMutation)
+    return { ok: true, gameId: cleanGame.id }
+  }, [applyMutation, stateChangeMutation])
 
   const openGame = (id) => {
     setState((prev) => ({ ...prev, activeGameId: id }))
@@ -624,6 +684,8 @@ export default function App() {
   useEffect(() => {
     const store = loadSyncStore()
     if (!configured || !hadLocalDataAtStartup || store.initialMigrationCompleted || migrationStartedRef.current) return
+    // Do not bootstrap full local history publication while a guest is opening a live lobby link.
+    if (route.type === 'lobby') return
     const retryBlock = migrationRetryBlockedRef.current
     const retryState = sync.status === 'offline'
       ? 'offline'
@@ -634,9 +696,10 @@ export default function App() {
     migrationRetryBlockedRef.current = null
     migrationStartedRef.current = true
     void publishMigration().catch(() => {})
-  }, [configured, hadLocalDataAtStartup, sync.status, publishMigration])
+  }, [configured, hadLocalDataAtStartup, route.type, sync.status, publishMigration])
 
   const getReconciledCloudState = () => loadReconciledState()
+  const openSettings = () => setShowSettings(true)
 
   const undoToast = undoAction && (
     <UndoToast
@@ -649,19 +712,34 @@ export default function App() {
     />
   )
 
+  const settingsModal = showSettings ? <QuickSettings onClose={() => setShowSettings(false)} /> : null
+
   const requestedNewGameId = route.type === 'new-game' ? route.gameId : newGameId
   const currentNewGameId = typeof requestedNewGameId === 'string' && Object.hasOwn(GAMES_BY_ID, requestedNewGameId)
     ? requestedNewGameId
     : null
 
   let content
-  if (currentNewGameId) {
+  if (route.type === 'lobby') {
+    content = (
+      <LobbyBoundary
+        route={route}
+        roster={state.roster}
+        pendingCreate={pendingLobbyCreate}
+        onClearPendingCreate={() => setPendingLobbyCreate(null)}
+        onPublishGame={publishLobbyGame}
+        onAddPerson={addToRoster}
+        onExit={closeGame}
+      />
+    )
+  } else if (currentNewGameId) {
     content = (
       <NewGame
         gameId={currentNewGameId}
         roster={state.roster}
         onCancel={() => { setNewGameId(null); navigate({ type: 'home' }) }}
         onStart={(players, settings) => startGame(currentNewGameId, players, settings)}
+        onStartLive={(players, settings) => startLiveGame(currentNewGameId, players, settings)}
         onAddToRoster={addToRoster}
         onRemoveFromRoster={removeFromRoster}
       />
@@ -678,13 +756,13 @@ export default function App() {
       />
     )
   } else if (route.type === 'people') {
-    content = <People roster={state.roster} games={playableGames} onNavigate={navigate} />
+    content = <People roster={state.roster} games={playableGames} onNavigate={navigate} onOpenSettings={openSettings} />
   } else if (route.type === 'person') {
-    content = <PersonPage personId={route.id} roster={state.roster} games={playableGames} onNavigate={navigate} />
+    content = <PersonPage personId={route.id} roster={state.roster} games={playableGames} onNavigate={navigate} onOpenSettings={openSettings} />
   } else if (route.type === 'leaderboard') {
-    content = <Leaderboard roster={state.roster} games={playableGames} onNavigate={navigate} />
+    content = <Leaderboard roster={state.roster} games={playableGames} onNavigate={navigate} onOpenSettings={openSettings} />
   } else if (route.type === 'games') {
-    content = <Games games={playableGames} onNavigate={navigate} />
+    content = <Games games={playableGames} onNavigate={navigate} onOpenSettings={openSettings} />
   } else {
     content = (
       <>
@@ -694,6 +772,11 @@ export default function App() {
           onOpen={openGame}
           onDelete={deleteGame}
           onOpenData={() => setShowData(true)}
+          onOpenSettings={openSettings}
+          onOpenLive={() => navigate({ type: 'lobby' })}
+          onJoinLive={(code) => navigate({ type: 'lobby', code })}
+          onStartLocalDemo={startLocalDemo}
+          syncStatus={configured ? sync.status : 'local'}
           installBanner={<InstallBanner install={install} />}
           onNavigate={navigate}
         />
@@ -722,5 +805,5 @@ export default function App() {
     )
   }
 
-  return <AppShell content={content} undoToast={undoToast} />
+  return <AppShell content={content} undoToast={undoToast} settingsModal={settingsModal} />
 }
