@@ -50,6 +50,8 @@ export default function VirtualFarkle({ roster = [], onAddToRoster, onSaveToScor
   const [muted, setMuted] = useState(() => getPrefs().sound === 'off')
 
   const timersRef = useRef([])
+  const pendingRollRef = useRef(null)
+  const rollSafetyRef = useRef(null)
   const schedule = (fn, ms) => {
     const t = setTimeout(fn, ms)
     timersRef.current.push(t)
@@ -58,6 +60,9 @@ export default function VirtualFarkle({ roster = [], onAddToRoster, onSaveToScor
   const clearTimers = () => {
     for (const t of timersRef.current) clearTimeout(t)
     timersRef.current = []
+    if (rollSafetyRef.current) clearTimeout(rollSafetyRef.current)
+    rollSafetyRef.current = null
+    pendingRollRef.current = null
   }
   useEffect(() => clearTimers, [])
 
@@ -120,30 +125,38 @@ export default function VirtualFarkle({ roster = [], onAddToRoster, onSaveToScor
 
   const currentPlayer = game ? game.players[game.currentPlayerIndex] : null
 
+  const settleRoll = () => {
+    if (rollSafetyRef.current) clearTimeout(rollSafetyRef.current)
+    rollSafetyRef.current = null
+    const nextTurn = pendingRollRef.current
+    if (!nextTurn) {
+      setRolling(false)
+      return
+    }
+    pendingRollRef.current = null
+    setRolling(false)
+    if (nextTurn.phase === 'farkled') {
+      setMoment({
+        kind: 'farkle',
+        label: 'Farkle!',
+        sub: nextTurn.turnPoints ? `−${nextTurn.turnPoints.toLocaleString()} lost` : null,
+        key: Date.now(),
+      })
+      playSound('womp')
+      buzz('bust')
+    }
+  }
+
   const executeRoll = (baseTurn, currentGame) => {
+    if (rollSafetyRef.current) clearTimeout(rollSafetyRef.current)
+    const nextTurn = applyRollToTurn(baseTurn, currentGame.settings)
+    pendingRollRef.current = nextTurn
     setRolling(true)
     setMoment(null)
-    const count = baseTurn.diceAvailable || 6
-    for (let i = 0; i < Math.min(count, 4); i += 1) {
-      schedule(() => playSound('clack'), i * 60)
-    }
     buzz('die')
-    setTurn((prev) => ({ ...prev, phase: 'rolled', rolled: rollDice(count), selected: [] }))
-    schedule(() => {
-      const nextTurn = applyRollToTurn(baseTurn, currentGame.settings)
-      setTurn(nextTurn)
-      setRolling(false)
-      if (nextTurn.phase === 'farkled') {
-        setMoment({
-          kind: 'farkle',
-          label: 'Farkle!',
-          sub: nextTurn.turnPoints ? `−${nextTurn.turnPoints.toLocaleString()} lost` : null,
-          key: Date.now(),
-        })
-        playSound('womp')
-        buzz('bust')
-      }
-    }, 360)
+    setTurn(nextTurn)
+    // Fallback safety settle if 3D WebGL fell back to 2D
+    rollSafetyRef.current = setTimeout(settleRoll, 980)
   }
 
   const handleKeepAndRoll = () => {
@@ -530,6 +543,7 @@ export default function VirtualFarkle({ roster = [], onAddToRoster, onSaveToScor
           onKeepAndRoll={handleKeepAndRoll}
           onBank={handleBank}
           onContinueFarkle={() => finishTurn({ points: 0, hotDice: turn.hotStreak, farkled: true })}
+          onRollSettled={settleRoll}
           moment={moment}
         />
       )}

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Dices, Flame, Sparkles } from '../ui/icons.js'
-import { buzz, playSound } from '../fx/index.js'
+import { buzz, isReducedMotion, playSound } from '../fx/index.js'
 import Odometer from '../ui/Odometer.jsx'
 import Stamp from '../ui/Stamp.jsx'
 import DieFace from './DieFace.jsx'
+import DiceTray3D from './DiceTray3D.jsx'
 import { bustProbability, formatOdds, riskBand } from './farkleOdds.js'
 import {
   applyRollToTurn,
@@ -11,7 +12,6 @@ import {
   DEFAULT_VIRTUAL_SETTINGS,
   evaluateRollSelection,
   lockSelectedDice,
-  rollDice,
   toggleTurnDie,
 } from './virtualFarkleEngine.js'
 
@@ -39,8 +39,8 @@ function RiskMini({ probability, diceCount }) {
 }
 
 /**
- * Reusable tactile Virtual Farkle dice tray — used both in the full
- * VirtualFarkle game AND embedded inline inside Farkle's scorekeeper EntryFields.
+ * Reusable tactile Virtual Farkle dice tray — renders the real Three.js 3D
+ * physics dice tray (with automatic 2D fallback when WebGL / motion is off).
  */
 export function VirtualDiceTray({
   settings = DEFAULT_VIRTUAL_SETTINGS,
@@ -55,9 +55,12 @@ export function VirtualDiceTray({
   onKeepAndRoll,
   onBank,
   onContinueFarkle,
+  onRollSettled,
   moment,
   compact = false,
 }) {
+  const [use3D, setUse3D] = useState(() => !isReducedMotion())
+
   const evalResult = useMemo(
     () => evaluateRollSelection(turn.rolled, turn.selected, settings),
     [turn.rolled, turn.selected, settings],
@@ -72,6 +75,14 @@ export function VirtualDiceTray({
   const canBank = !isBot && !rolling && totalIfBanked > 0
     && (turn.phase === 'ready' || (turn.phase === 'rolled' && evalResult.validSelection))
 
+  const handleToggleDie = (idx) => {
+    if (isBot || rolling || turn.phase !== 'rolled') return
+    const isSelected = turn.selected.includes(idx)
+    playSound(isSelected ? 'flick' : 'clack')
+    buzz('die')
+    setTurn((prev) => toggleTurnDie(prev, idx))
+  }
+
   const selectAllScoring = () => {
     if (isBot || rolling || turn.phase !== 'rolled' || !evalResult.bestAutoIndices.length) return
     playSound('clack')
@@ -81,7 +92,7 @@ export function VirtualDiceTray({
 
   return (
     <div
-      className={`vf-tray${compact ? ' vf-inline' : ''}${turn.phase === 'farkled' ? ' farkled' : ''}${moment?.kind === 'hot' ? ' hot' : ''}`}
+      className={`vf-tray${compact ? ' vf-inline' : ''}${!rolling && turn.phase === 'farkled' ? ' farkled' : ''}${moment?.kind === 'hot' ? ' hot' : ''}`}
     >
       <div className="vf-tray-top">
         <div className="vf-turn-hero">
@@ -96,7 +107,7 @@ export function VirtualDiceTray({
           </span>
           <span className="vf-turn-total">
             <Odometer value={turn.turnPoints} />
-            {evalResult.validSelection && (
+            {!rolling && evalResult.validSelection && (
               <span className="vf-turn-pending">+{evalResult.selectedScore.toLocaleString()}</span>
             )}
           </span>
@@ -118,46 +129,83 @@ export function VirtualDiceTray({
         </div>
       )}
 
-      <div className="vf-dice-stage">
-        {turn.phase === 'ready' && !rolling && (
-          <div className="vf-ready-prompt">
-            <div className="vf-ready-dice-ghost" aria-hidden="true">
-              {Array.from({ length: turn.diceAvailable }, (_, i) => <span key={i} />)}
+      {use3D ? (
+        <div className="vf-3d-wrap">
+          <DiceTray3D
+            faces={turn.rolled}
+            diceAvailable={turn.diceAvailable}
+            phase={rolling ? 'rolling' : turn.phase}
+            rollNumber={turn.rollNumber}
+            selected={turn.selected}
+            moment={moment}
+            disabled={isBot || rolling}
+            compact={compact}
+            onToggleDie={handleToggleDie}
+            onSwipeRoll={onTriggerRoll}
+            onRollSettled={onRollSettled}
+            onUnavailable={() => setUse3D(false)}
+          />
+          {!rolling && turn.rolled.length > 0 && (
+            <div className="vf-3d-pills" role="group" aria-label="Rolled dice quick toggles">
+              {turn.rolled.map((face, idx) => {
+                const isSelected = turn.selected.includes(idx)
+                return (
+                  <button
+                    key={`${turn.rollNumber}-pill-${idx}`}
+                    type="button"
+                    className={`vf-pill-die${isSelected ? ' selected' : ''}${turn.phase === 'farkled' ? ' farkled-die' : ''}`}
+                    data-face={face}
+                    disabled={isBot || turn.phase !== 'rolled'}
+                    aria-pressed={isSelected}
+                    aria-label={`Die ${idx + 1}, showing ${face}${isSelected ? ', selected' : ''}`}
+                    onClick={() => handleToggleDie(idx)}
+                  >
+                    <DieFace face={face} />
+                    {isSelected && <span className="vf-pill-check" aria-hidden="true"><Check size={10} /></span>}
+                  </button>
+                )
+              })}
             </div>
-            <span>
-              {turn.rollNumber === 0
-                ? `Ready to roll ${turn.diceAvailable} dice`
-                : `Roll ${turn.diceAvailable} remaining ${turn.diceAvailable === 1 ? 'die' : 'dice'} or bank ${turn.turnPoints.toLocaleString()}`}
-            </span>
-          </div>
-        )}
+          )}
+        </div>
+      ) : (
+        <div className="vf-dice-stage">
+          {turn.phase === 'ready' && !rolling && (
+            <div className="vf-ready-prompt">
+              <div className="vf-ready-dice-ghost" aria-hidden="true">
+                {Array.from({ length: turn.diceAvailable }, (_, i) => <span key={i} />)}
+              </div>
+              <span>
+                {turn.rollNumber === 0
+                  ? `Ready to roll ${turn.diceAvailable} dice`
+                  : `Roll ${turn.diceAvailable} remaining ${turn.diceAvailable === 1 ? 'die' : 'dice'} or bank ${turn.turnPoints.toLocaleString()}`}
+              </span>
+            </div>
+          )}
 
-        {(turn.rolled.length > 0) && turn.rolled.map((face, idx) => {
-          const isSelected = turn.selected.includes(idx)
-          return (
-            <button
-              key={`${turn.rollNumber}-${idx}`}
-              type="button"
-              className={`vf-die${isSelected ? ' selected' : ''}${rolling ? ' rolling' : ''}${turn.phase === 'farkled' && !rolling ? ' farkled-die' : ''}`}
-              data-face={face}
-              style={{ '--tilt': `${TILTS[idx % TILTS.length]}deg`, animationDelay: `${idx * 28}ms` }}
-              disabled={isBot || rolling || turn.phase !== 'rolled'}
-              aria-pressed={isSelected}
-              aria-label={`Die ${idx + 1}, showing ${face}${isSelected ? ', selected' : ''}`}
-              onClick={() => {
-                playSound(isSelected ? 'flick' : 'clack')
-                buzz('die')
-                setTurn((prev) => toggleTurnDie(prev, idx))
-              }}
-            >
-              <DieFace face={face} />
-              {isSelected && <span className="vf-die-badge" aria-hidden="true"><Check size={12} /></span>}
-            </button>
-          )
-        })}
-      </div>
+          {turn.rolled.length > 0 && turn.rolled.map((face, idx) => {
+            const isSelected = turn.selected.includes(idx)
+            return (
+              <button
+                key={`${turn.rollNumber}-${idx}`}
+                type="button"
+                className={`vf-die${isSelected ? ' selected' : ''}${rolling ? ' rolling' : ''}${turn.phase === 'farkled' && !rolling ? ' farkled-die' : ''}`}
+                data-face={face}
+                style={{ '--tilt': `${TILTS[idx % TILTS.length]}deg`, animationDelay: `${idx * 28}ms` }}
+                disabled={isBot || rolling || turn.phase !== 'rolled'}
+                aria-pressed={isSelected}
+                aria-label={`Die ${idx + 1}, showing ${face}${isSelected ? ', selected' : ''}`}
+                onClick={() => handleToggleDie(idx)}
+              >
+                <DieFace face={face} />
+                {isSelected && <span className="vf-die-badge" aria-hidden="true"><Check size={12} /></span>}
+              </button>
+            )
+          })}
+        </div>
+      )}
 
-      {moment && (
+      {!rolling && moment && (
         <div className="vf-moment-overlay" key={moment.key}>
           <Stamp kind={moment.kind} label={moment.label} sublabel={moment.sub} />
         </div>
@@ -187,7 +235,7 @@ export function VirtualDiceTray({
                 )}
               </>
             ) : (
-              <span>Tap scoring dice to set aside (best in roll: +{evalResult.rollBest.score.toLocaleString()})</span>
+              <span>Tap scoring dice to keep (best in roll: +{evalResult.rollBest.score.toLocaleString()})</span>
             )
           ) : belowOpening && turn.turnPoints > 0 ? (
             <span>Need {opening.toLocaleString()}+ in one turn to get on the board.</span>
@@ -195,7 +243,7 @@ export function VirtualDiceTray({
             <span>
               {!onBoard && opening > 0
                 ? `Not on board yet · need ${opening.toLocaleString()}+ in one turn`
-                : 'Roll to start building your turn'}
+                : 'Swipe up on the felt or tap Roll'}
             </span>
           )}
         </div>
@@ -216,7 +264,7 @@ export function VirtualDiceTray({
                 disabled={rolling}
                 onClick={onTriggerRoll}
               >
-                <Dices size={20} aria-hidden="true" />
+                <Dices size={19} aria-hidden="true" />
                 Roll {turn.diceAvailable} {turn.diceAvailable === 1 ? 'die' : 'dice'}
               </button>
               {turn.turnPoints > 0 && (
@@ -241,9 +289,9 @@ export function VirtualDiceTray({
                 onClick={onKeepAndRoll}
               >
                 {evalResult.triggersHotDice ? (
-                  <><Flame size={19} aria-hidden="true" /> Hot Dice · Roll 6!</>
+                  <><Flame size={18} aria-hidden="true" /> Hot Dice · Roll 6!</>
                 ) : (
-                  <><Dices size={19} aria-hidden="true" /> Keep &amp; Roll {evalResult.nextDiceCount}</>
+                  <><Dices size={18} aria-hidden="true" /> Keep &amp; Roll {evalResult.nextDiceCount}</>
                 )}
               </button>
               <button
@@ -259,11 +307,10 @@ export function VirtualDiceTray({
             </>
           )}
 
-          {turn.phase === 'farkled' && (
+          {turn.phase === 'farkled' && !rolling && (
             <button
               type="button"
               className="btn primary vf-roll-btn vf-full"
-              disabled={rolling}
               onClick={onContinueFarkle}
             >
               Next turn →
@@ -282,32 +329,40 @@ export function InlineVirtualRoller({ settings, onBoard = true, playerName = 'Yo
   const [turn, setTurn] = useState(() => createTurnState())
   const [rolling, setRolling] = useState(false)
   const [moment, setMoment] = useState(null)
-  const rollTimer = useRef(null)
+  const pendingTurnRef = useRef(null)
+  const safetyTimerRef = useRef(null)
 
-  useEffect(() => () => { if (rollTimer.current) clearTimeout(rollTimer.current) }, [])
+  useEffect(() => () => { if (safetyTimerRef.current) clearTimeout(safetyTimerRef.current) }, [])
+
+  const settleRoll = () => {
+    if (safetyTimerRef.current) clearTimeout(safetyTimerRef.current)
+    safetyTimerRef.current = null
+    const next = pendingTurnRef.current
+    if (!next) {
+      setRolling(false)
+      return
+    }
+    pendingTurnRef.current = null
+    setRolling(false)
+    if (next.phase === 'farkled') {
+      setMoment({ kind: 'farkle', label: 'Farkle!', sub: next.turnPoints ? `−${next.turnPoints.toLocaleString()} lost` : null, key: Date.now() })
+      playSound('womp')
+      buzz('bust')
+      onTick?.({ points: 0, diceLeft: next.rolled.length, hotDice: next.hotStreak, status: 'farkled', bustRisk: null })
+    } else {
+      onTick?.({ points: next.turnPoints, diceLeft: next.rolled.length, hotDice: next.hotStreak, status: 'rolling', bustRisk: bustProbability(next.rolled.length, settings) })
+    }
+  }
 
   const runRoll = (baseTurn) => {
+    if (safetyTimerRef.current) clearTimeout(safetyTimerRef.current)
+    const next = applyRollToTurn(baseTurn, settings)
+    pendingTurnRef.current = next
     setRolling(true)
     setMoment(null)
-    const count = baseTurn.diceAvailable || 6
-    for (let i = 0; i < Math.min(count, 4); i += 1) {
-      setTimeout(() => playSound('clack'), i * 55)
-    }
     buzz('die')
-    setTurn((prev) => ({ ...prev, phase: 'rolled', rolled: rollDice(count), selected: [] }))
-    rollTimer.current = setTimeout(() => {
-      const next = applyRollToTurn(baseTurn, settings)
-      setTurn(next)
-      setRolling(false)
-      if (next.phase === 'farkled') {
-        setMoment({ kind: 'farkle', label: 'Farkle!', sub: next.turnPoints ? `−${next.turnPoints.toLocaleString()} lost` : null, key: Date.now() })
-        playSound('womp')
-        buzz('bust')
-        onTick?.({ points: 0, diceLeft: count, hotDice: next.hotStreak, status: 'farkled', bustRisk: null })
-      } else {
-        onTick?.({ points: next.turnPoints, diceLeft: next.rolled.length, hotDice: next.hotStreak, status: 'rolling', bustRisk: bustProbability(next.rolled.length, settings) })
-      }
-    }, 340)
+    setTurn(next)
+    safetyTimerRef.current = setTimeout(settleRoll, 960)
   }
 
   const handleKeepAndRoll = () => {
@@ -320,7 +375,6 @@ export function InlineVirtualRoller({ settings, onBoard = true, playerName = 'Yo
     } else {
       playSound('ting')
     }
-    setTurn(locked.turn)
     runRoll(locked.turn)
   }
 
@@ -333,6 +387,7 @@ export function InlineVirtualRoller({ settings, onBoard = true, playerName = 'Yo
       finalPoints = locked.turn.turnPoints
       finalHot = locked.turn.hotStreak
     }
+    setMoment({ kind: 'bank', label: 'Banked', sub: `+${finalPoints.toLocaleString()}`, key: Date.now() })
     playSound('bank')
     buzz('crown')
     onTick?.({ points: finalPoints, diceLeft: turn.diceAvailable, hotDice: finalHot, status: 'banked', bustRisk: null })
@@ -358,6 +413,7 @@ export function InlineVirtualRoller({ settings, onBoard = true, playerName = 'Yo
       onKeepAndRoll={handleKeepAndRoll}
       onBank={handleBank}
       onContinueFarkle={handleFarkleDone}
+      onRollSettled={settleRoll}
       moment={moment}
       compact
     />

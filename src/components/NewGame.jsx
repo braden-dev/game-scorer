@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { getGameDef, resolveGameConfig } from '../games/index.js'
 import { GameGlyph } from '../ui/glyphs/index.jsx'
-import { ArrowLeft, ChevronDown, ChevronUp, Play, Radio, X } from '../ui/icons.js'
+import { ArrowLeft, ChevronDown, ChevronUp, Dices, Play, Radio, X } from '../ui/icons.js'
+import { navigate } from '../lib/router.js'
 import { buzz, playSound } from '../fx/index.js'
 import { filterPeople } from './People.jsx'
 import { SettingsForm, Toggle } from './fields.jsx'
@@ -72,6 +73,21 @@ export default function NewGame({ gameId, roster, onCancel, onStart, onAddToRost
           <p className="view-sub">{def.tagline}</p>
         </div>
       </header>
+
+      {def.id === 'farkle' && (
+        <section className="panel" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <Dices size={22} style={{ color: 'var(--accent)', flex: 'none' }} aria-hidden="true" />
+            <div>
+              <strong style={{ display: 'block', fontSize: 14.5 }}>No physical dice?</strong>
+              <span className="muted" style={{ fontSize: 12.5 }}>Play Virtual 3D Farkle right on screen (solo, pass &amp; play, or vs. bots).</span>
+            </div>
+          </div>
+          <button type="button" className="chip active" onClick={() => navigate({ type: 'play', gameId: 'farkle' })}>
+            Play Virtual 3D Farkle →
+          </button>
+        </section>
+      )}
 
       <section className="panel">
         <h2 className="section-title">Who's playing? <small>{players.length ? `${players.length} seated · tap arrows to set turn order` : 'add people in turn order'}</small></h2>
