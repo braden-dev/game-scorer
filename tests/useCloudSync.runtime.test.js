@@ -2767,17 +2767,20 @@ test('caches an immediately queued next state before React renders it', async ()
       roster: [{ id: 'p_one', name: 'One' }],
       games: [],
     }
-    observed.hook.enqueueStateMutation({
-      id: 'm_next_state',
-      entity: 'scorebook',
-      operation: 'upsert',
-      state: nextState,
-      payload: { rows: toRemoteRows(nextState) },
+    await act(async () => {
+      observed.hook.enqueueStateMutation({
+        id: 'm_next_state',
+        entity: 'scorebook',
+        operation: 'upsert',
+        state: nextState,
+        payload: { rows: toRemoteRows(nextState) },
+      })
+      // Check the synchronous write before act flushes the next render.
+      const stored = JSON.parse(globalThis.localStorage.getItem('gamescorer.cloud.v1'))
+      assert.deepEqual(stored.cache.roster, nextState.roster)
+      assert.equal(stored.cache.activeGameId, 'g_local')
     })
 
-    const stored = JSON.parse(globalThis.localStorage.getItem('gamescorer.cloud.v1'))
-    assert.deepEqual(stored.cache.roster, nextState.roster)
-    assert.equal(stored.cache.activeGameId, 'g_local')
     gate.resolve({ people: [], games: [], gamePlayers: [], rounds: [] })
     await act(async () => { await gate.promise })
   } finally {
@@ -2871,13 +2874,15 @@ test('retains migration completion when a later mutation commits the store', asy
   const root = createRoot(browser.createContainer())
   try {
     await act(async () => { root.render(React.createElement(Harness)) })
-    observed.hook.updateSyncStore({ initialMigrationCompleted: true })
-    observed.hook.enqueueStateMutation({
-      id: 'm_after_migration',
-      entity: 'scorebook',
-      operation: 'upsert',
-      state: { games: [], roster: [{ id: 'p_one', name: 'One' }], activeGameId: null },
-      payload: { rows: { people: [], games: [], gamePlayers: [], rounds: [] } },
+    await act(async () => {
+      observed.hook.updateSyncStore({ initialMigrationCompleted: true })
+      observed.hook.enqueueStateMutation({
+        id: 'm_after_migration',
+        entity: 'scorebook',
+        operation: 'upsert',
+        state: { games: [], roster: [{ id: 'p_one', name: 'One' }], activeGameId: null },
+        payload: { rows: { people: [], games: [], gamePlayers: [], rounds: [] } },
+      })
     })
 
     assert.equal(loadSyncStore(globalThis.localStorage).initialMigrationCompleted, true)
@@ -2937,12 +2942,14 @@ test('keeps cloud backup state reconciled while an optimistic mutation is pendin
   try {
     await act(async () => { root.render(React.createElement(Harness)) })
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
-    observed.hook.enqueueStateMutation({
-      id: 'm_optimistic_backup',
-      entity: 'scorebook',
-      operation: 'upsert',
-      state: optimisticState,
-      payload: { rows: toRemoteRows(optimisticState) },
+    await act(async () => {
+      observed.hook.enqueueStateMutation({
+        id: 'm_optimistic_backup',
+        entity: 'scorebook',
+        operation: 'upsert',
+        state: optimisticState,
+        payload: { rows: toRemoteRows(optimisticState) },
+      })
     })
     await act(async () => { await replayStarted.promise })
 
@@ -2979,15 +2986,17 @@ test('cancels pending migration mutations before keeping local history', async (
   const root = createRoot(browser.createContainer())
   try {
     await act(async () => { root.render(React.createElement(Harness)) })
-    observed.hook.enqueueStateMutation({
-      id: 'm_initial_migration',
-      entity: 'scorebook',
-      operation: 'upsert',
-      initialMigration: true,
-      payload: { rows: { people: [], games: [], gamePlayers: [], rounds: [] } },
+    await act(async () => {
+      observed.hook.enqueueStateMutation({
+        id: 'm_initial_migration',
+        entity: 'scorebook',
+        operation: 'upsert',
+        initialMigration: true,
+        payload: { rows: { people: [], games: [], gamePlayers: [], rounds: [] } },
+      })
+      observed.hook.cancelSyncMutations((mutation) => mutation.initialMigration)
+      observed.hook.updateSyncStore({ initialMigrationCompleted: true })
     })
-    observed.hook.cancelSyncMutations((mutation) => mutation.initialMigration)
-    observed.hook.updateSyncStore({ initialMigrationCompleted: true })
 
     const stored = loadSyncStore(globalThis.localStorage)
     assert.deepEqual(stored.outbox, [])

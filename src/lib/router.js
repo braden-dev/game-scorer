@@ -1,8 +1,10 @@
+import { normalizeLobbyCode } from './lobby/contract.js'
+
 const configuredBase = normalizeBasePath(
   (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || '/',
 )
 
-const ROUTE_SEGMENTS = new Set(['people', 'leaderboard', 'games', 'new-game', 'game-view'])
+const ROUTE_SEGMENTS = new Set(['people', 'leaderboard', 'games', 'new-game', 'game-view', 'lobby'])
 const listeners = new Set()
 let listening = false
 
@@ -40,8 +42,26 @@ function decode(value) {
 
 export function readRoute(pathname) {
   const win = windowObject()
-  const source = pathname ?? win?.location?.pathname ?? '/'
-  const parts = routePath(source)
+  const source = pathname ?? `${win?.location?.pathname ?? '/'}${win?.location?.search ?? ''}`
+  let url
+  try {
+    url = new URL(source, 'https://scorekeeper.invalid/')
+  } catch {
+    return { type: 'home' }
+  }
+  const parts = routePath(url.pathname)
+  const join = url.searchParams.get('join')?.trim()
+  if (join || (parts[0] === 'lobby' && parts.length <= 2)) {
+    const raw = join || (parts[1] ? decode(parts[1]) : null)
+    const route = {
+      type: 'lobby',
+      code: normalizeLobbyCode(raw) || raw,
+      view: url.searchParams.get('view') || null,
+    }
+    // A scanned query link should become a refreshable route without adding a Back step.
+    if (join && pathname == null) win?.history?.replaceState?.(win.history.state, '', hrefForRoute(route))
+    return route
+  }
   if (!parts.length) return { type: 'home' }
 
   if (parts[0] === 'people') {
@@ -61,8 +81,13 @@ export function readRoute(pathname) {
 }
 
 function pathForRoute(route) {
-  if (typeof route === 'string') return route.startsWith('/') ? route : `/${route}`
+  if (typeof route === 'string') return `/${route.replace(/^[/\\]+/, '')}`
   const type = route?.type ?? route?.page ?? route?.name
+  if (type === 'lobby') {
+    const code = normalizeLobbyCode(route.code) || route.code
+    const suffix = code ? `/${encodeURIComponent(code)}` : ''
+    return `/lobby${suffix}${route.view ? `?view=${encodeURIComponent(route.view)}` : ''}`
+  }
   if (type === 'people') return '/people'
   if (type === 'person') return `/people/${encodeURIComponent(route.id)}`
   if (type === 'leaderboard') return '/leaderboard'
@@ -72,13 +97,18 @@ function pathForRoute(route) {
   return '/'
 }
 
+export function hrefForRoute(route, { origin } = {}) {
+  const path = pathForRoute(route)
+  const nextPath = configuredBase && !(path === configuredBase || path.startsWith(`${configuredBase}/`))
+    ? `${configuredBase}${path}`
+    : path
+  return origin ? new URL(nextPath, origin).href : nextPath
+}
+
 export function navigate(route) {
   const win = windowObject()
-  const path = pathForRoute(route)
-  if (!win?.history?.pushState) return path
-  const nextPath = configuredBase && !(path === configuredBase || path.startsWith(`${configuredBase}/`))
-    ? `${configuredBase}${path === '/' ? '/' : path}`
-    : path
+  const nextPath = hrefForRoute(route)
+  if (!win?.history?.pushState) return nextPath
   win.history.pushState({}, '', nextPath)
   if (typeof win.dispatchEvent === 'function') {
     const event = typeof win.PopStateEvent === 'function'
@@ -88,7 +118,7 @@ export function navigate(route) {
         : { type: 'popstate' }
     win.dispatchEvent(event)
   }
-  return path
+  return nextPath
 }
 
 export function subscribeToRoutes(listener) {
