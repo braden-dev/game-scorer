@@ -3009,3 +3009,94 @@ test('cancels pending migration mutations before keeping local history', async (
     browser.restore()
   }
 })
+
+for (const mismatch of ['PGRST205', '23514', '23503']) {
+  test(`schema ${mismatch} defers unsupported games, replays later legacy edits and retries after upgrade`, async () => {
+    const browser = browserHarness()
+    const useCloudSync = await loadHook()
+    const empty = () => ({ games: [], gamePlayers: [], people: [], rounds: [] })
+    const games = ['custom', 'farkle', 'yacht'].map((gameId, index) => ({
+      id: 'g' + index, gameId, settings: {}, createdAt: 1, updatedAt: 2,
+      players: [{ id: 'p' + index, name: 'Player ' + index }],
+      rounds: [{ id: 'r' + index, entries: {} }],
+    }))
+    const state = { games, roster: [], activeGameId: 'g0' }
+    const rows = toRemoteRows(state)
+    const writes = []
+    let upgraded = false
+    let probes = 0
+    const api = {
+      fetchSnapshot: async () => empty(),
+      fetchRowsUpdatedSince: async () => empty(),
+      fetchGameTypes: async ({ refresh }) => {
+        probes += 1
+        if (upgraded) assert.ok(refresh)
+        if (mismatch === 'PGRST205' && !upgraded) {
+          throw Object.assign(new Error('missing scorebook_game_types'), { code: 'PGRST205' })
+        }
+        return ['farkle', 'dutch-blitz', 'three-thirteen', 'custom', 'yacht']
+      },
+      upsertRows: async (payload) => {
+        if (!upgraded && payload.games.some((game) => game.game_id !== 'farkle')) {
+          assert.notEqual(mismatch, 'PGRST205')
+          const error = Object.assign(new Error('unsupported type'), {
+            code: mismatch,
+            constraint: mismatch === '23514' ? 'games_game_id_check' : 'games_game_id_supported_fkey',
+            completedRows: { ...empty(), people: payload.people },
+          })
+          throw error
+        }
+        writes.push(payload)
+        return payload
+      },
+    }
+    const root = createRoot(browser.createContainer())
+    let hook
+    const update = () => {}
+    function Harness() {
+      hook = useCloudSync(state, update, { configured: true, api })
+      return null
+    }
+    saveSyncStore({
+      cache: state,
+      outbox: [
+        { id: 'mixed', operation: 'upsert', entity: 'scorebook', payload: { rows }, initialMigration: true },
+        { id: 'edit', operation: 'upsert', entity: 'scorebook', payload: { rows: { ...empty(), rounds: [rows.rounds[1]] } } },
+      ],
+    })
+    try {
+      await act(async () => { root.render(React.createElement(Harness)) })
+      const store = loadSyncStore()
+      assert.equal(hook.pendingCount, 1)
+      assert.equal(hook.status, 'pending')
+      assert.match(hook.error, /saved locally/i)
+      assert.equal(store.initialMigrationCompleted, false)
+      assert.equal(store.outbox[0].status, 'schema_update_needed')
+      const pending = store.outbox[0].payload.rows
+      assert.deepEqual(pending.games.map((row) => row.game_id), ['custom', 'yacht'])
+      assert.deepEqual(pending.gamePlayers.map((row) => row.game_id), ['g0', 'g2'])
+      assert.deepEqual(pending.rounds.map((row) => row.id), ['r0', 'r2'])
+      assert.equal(writes.length, 2)
+      assert.deepEqual(writes[0].games.map((row) => row.game_id), ['farkle'])
+      assert.deepEqual(writes[1].rounds.map((row) => row.id), ['r1'])
+      if (mismatch !== 'PGRST205') {
+        assert.deepEqual(writes[0].people, [])
+        assert.deepEqual(pending.people, [])
+        assert.equal(store.reconciledCache.roster.length, rows.people.length)
+      }
+      upgraded = true
+      await act(async () => { await hook.syncNow() })
+      assert.equal(hook.status, 'synced')
+      assert.equal(hook.pendingCount, 0)
+      assert.equal(hook.error, null)
+      assert.equal(probes, 2)
+      assert.equal(writes.length, 3)
+      assert.deepEqual(writes[2], pending)
+      assert.equal(loadSyncStore().initialMigrationCompleted, true)
+      assert.equal(loadSyncStore().reconciledCache.games.length, 3)
+    } finally {
+      await act(async () => { root.unmount() })
+      browser.restore()
+    }
+  })
+}

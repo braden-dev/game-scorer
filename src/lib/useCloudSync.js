@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { cloudConfigured, supabase } from './supabase.js'
-import { createCloudApi } from './cloudApi.js'
+import { createCloudApi, isGameSchemaError, LEGACY_GAME_TYPES } from './cloudApi.js'
 import { applyCloudSoftDelete, copyCloudMetadata, filterRowsAlreadyInCloud, fromRemoteRows, hasCloudMetadata, mergeCloudCache, toRemoteRows } from './cloudState.js'
 import {
   conservativeSyncCursor,
@@ -15,12 +15,14 @@ import {
   saveSyncStore,
 } from './sync.js'
 import { uid } from './util.js'
+import { subscribeToState } from './storage.js'
 
 const REMOTE_KEYS = ['people', 'games', 'gamePlayers', 'rounds']
 const RETRY_BASE_DELAY_MS = 50
 const RETRY_MAX_DELAY_MS = 1000
 const MAX_AUTOMATIC_RETRIES = 5
 const RETRY_STEADY_DELAY_MS = 30_000
+export const SCHEMA_UPDATE_MESSAGE = 'Some games are saved locally until the scorebook database is updated.'
 export const CONFLICT_MESSAGE = 'Sync conflict; local changes kept. Retry when ready.'
 const TERMINAL_CONFLICT_MESSAGE = 'Sync conflict; local changes kept. Please review the shared result.'
 const CLOUD_METADATA = Symbol.for('gamescorer.cloudMetadata')
@@ -277,6 +279,81 @@ function isReplayableMutation(mutation) {
   return !isConflictMutation(mutation)
 }
 
+function schemaDeferred(mutation) {
+  return mutation.status === 'schema_update_needed'
+}
+
+// Child-only deltas refer to a game *instance*, not the slug. Include parents
+// from earlier pending writes, even when a subsequent delete hid the game.
+function gameTypeIndex(store) {
+  const types = new Map()
+  for (const cache of [store.reconciledCache, store.cache]) {
+    for (const game of [...(cache?.games ?? []), ...(cache?.[CLOUD_METADATA]?.games ?? [])]) {
+      if (game?.gameId) types.set(game.id, game.gameId)
+    }
+  }
+  for (const mutation of store.outbox) {
+    if (isSoftDeleteMutation(mutation)) {
+      const game = mutation.payload?.game ?? mutation.payload?.gameSnapshot
+      if (game?.gameId) types.set(game.id, game.gameId)
+      continue
+    }
+    for (const game of rowsForMutation(mutation)?.games ?? []) {
+      if (game?.game_id) types.set(game.id, game.game_id)
+    }
+  }
+  return types
+}
+
+function parentIdForDelete(mutation) {
+  if (mutation.entity === 'games') return mutation.entityId?.id ?? mutation.entityId
+  return mutation.entityId?.gameId ?? mutation.entityId?.game_id ?? mutation.payload?.gameId ?? mutation.payload?.game_id
+}
+
+function replayable(mutation) {
+  if (!schemaDeferred(mutation)) return mutation
+  const { status, error, ...ready } = mutation
+  return ready
+}
+
+// Keep the original id on the deferred half so Undo and migration retries can
+// still find it. The ready half gets independent CAS recovery and acknowledgments.
+export function partitionGameMutation(original, types, supported) {
+  const mutation = replayable(original)
+  const blocked = (id) => types.has(id) && !supported.has(types.get(id))
+  const defer = (item) => ({ ...item, status: 'schema_update_needed', error: SCHEMA_UPDATE_MESSAGE })
+  if (isSoftDeleteMutation(mutation)) {
+    return blocked(parentIdForDelete(mutation)) ? { deferred: defer(mutation) } : { ready: mutation }
+  }
+  const rows = rowsForMutation(mutation)
+  if (!rows) return { ready: mutation }
+  const blockedPeople = new Set((rows.gamePlayers ?? []).filter((row) => blocked(row.game_id)).map((row) => row.person_id))
+  for (const row of rows.gamePlayers ?? []) {
+    if (!blocked(row.game_id)) blockedPeople.delete(row.person_id)
+  }
+  const subset = (source, keepBlocked) => Object.fromEntries(REMOTE_KEYS.map((key) => [
+    key,
+    (source?.[key] ?? []).filter((row) => {
+      const wait = key === 'people' ? blockedPeople.has(row.id) : blocked(key === 'games' ? row.id : row.game_id)
+      return wait === keepBlocked
+    }),
+  ]))
+  const deferredRows = subset(rows, true)
+  if (!hasRows(deferredRows)) return { ready: mutation }
+  const readyRows = subset(rows, false)
+  if (!hasRows(readyRows)) return { deferred: defer(mutation) }
+  const part = (partRows, wait) => {
+    const result = { ...mutation, payload: { rows: partRows } }
+    if (mutation.restore) result.restore = subset(mutation.restore, wait)
+    if (mutation.payload?.restore) result.payload.restore = subset(mutation.payload.restore, wait)
+    return result
+  }
+  return {
+    ready: { ...part(readyRows, false), id: uid('m') },
+    deferred: defer(part(deferredRows, true)),
+  }
+}
+
 function applyPendingSoftDeletes(cache, outbox) {
   return (outbox ?? []).filter((mutation) => isReplayableMutation(mutation) && isSoftDeleteMutation(mutation)).reduce(
     (nextCache, mutation) => applyCloudSoftDelete(
@@ -352,7 +429,8 @@ export function useCloudSync(currentState, setState, dependencies = {}) {
   const retryTimerRef = useRef(null)
   const retryAttemptsRef = useRef(0)
   const initialRetryTimerRef = useRef(null)
-  const apiRef = useRef(dependencies.api ?? (configured ? createCloudApi(supabase) : null))
+  const apiRef = useRef(dependencies.api)
+  if (configured && !apiRef.current) apiRef.current = createCloudApi(supabase)
 
   const clearRetry = () => {
     if (retryTimerRef.current) clearTimeout(retryTimerRef.current)
@@ -366,7 +444,8 @@ export function useCloudSync(currentState, setState, dependencies = {}) {
     if (!mountedRef.current || !online() || retryTimerRef.current
       || (!hasReplayableWork && (!refresh || hasTerminalConflict))) return
 
-    const delay = retryAttemptsRef.current < MAX_AUTOMATIC_RETRIES
+    const onlyDeferred = hasReplayableWork && storeRef.current.outbox.filter(isReplayableMutation).every(schemaDeferred)
+    const delay = !onlyDeferred && retryAttemptsRef.current < MAX_AUTOMATIC_RETRIES
       ? Math.min(
         RETRY_BASE_DELAY_MS * (2 ** retryAttemptsRef.current),
         RETRY_MAX_DELAY_MS,
@@ -395,6 +474,14 @@ export function useCloudSync(currentState, setState, dependencies = {}) {
   useEffect(() => {
     stateRef.current = currentState
   }, [currentState])
+
+  useEffect(() => subscribeToState((state) => {
+    const store = storeRef.current
+    const next = store ? copyCloudMetadata(state, store.cache) : state
+    if (store) storeRef.current = { ...store, cache: next }
+    stateRef.current = next
+    setState(next)
+  }, { getCurrent: () => stateRef.current, externalOnly: true }), [setState])
 
   const publishStore = useCallback((store) => {
     storeRef.current = store
@@ -519,12 +606,60 @@ export function useCloudSync(currentState, setState, dependencies = {}) {
       if (mountedRef.current) setState(mergedCache)
 
       let replayedSoftDelete = false
-      for (const mutation of [...store.outbox]) {
-        const queuedMutation = (storeRef.current?.outbox ?? store.outbox).find((queued) => queued.id === mutation.id)
+      const types = gameTypeIndex(store)
+      const legacy = new Set(LEGACY_GAME_TYPES)
+      let supported = new Set(types.values())
+      if (apiRef.current.fetchGameTypes && store.outbox.some(isReplayableMutation)
+        && [...supported].some((type) => !legacy.has(type))) {
+        try {
+          const capabilities = await apiRef.current.fetchGameTypes({ refresh: store.outbox.some(schemaDeferred) })
+          supported = new Set([...legacy, ...capabilities])
+        } catch (capabilityError) {
+          if (!isGameSchemaError(capabilityError) && capabilityError?.code !== 'PGRST205') throw capabilityError
+          supported = legacy
+        }
+      }
+      const prepare = (queued, completed) => {
+        const latest = storeRef.current ?? store
+        const { ready, deferred } = partitionGameMutation(queued, types, supported)
+        if (ready === queued && !completed) return ready
+        const cache = completed ? mergeMutationResponse(latest.cache, queued, completed) : latest.cache
+        store = commitStore({
+          ...latest,
+          cache,
+          reconciledCache: completed
+            ? mergeMutationResponse(latest.reconciledCache, queued, completed, cache)
+            : latest.reconciledCache,
+          outbox: latest.outbox.flatMap((item) => item.id === queued.id ? [ready, deferred].filter(Boolean) : [item]),
+        })
+        if (completed) {
+          stateRef.current = cache
+          if (mountedRef.current) setState(cache)
+        }
+        return ready
+      }
+      for (const { id } of [...store.outbox]) {
+        const queuedMutation = (storeRef.current?.outbox ?? store.outbox).find((queued) => queued.id === id)
         if (!queuedMutation || isConflictMutation(queuedMutation)) continue
+        let mutation = prepare(queuedMutation)
+        if (!mutation) continue
         let response
         try {
-          response = await replayMutation(mutation)
+          try {
+            response = await replayMutation(mutation)
+          } catch (error) {
+            // A cached capability may race a schema rollback. Keep canonical
+            // successes, quarantine only the unsupported rows, then continue.
+            if (!isGameSchemaError(error) || supported === legacy) throw error
+            const completed = hasRows(error.completedRows) ? error.completedRows : null
+            const remaining = completed ? removeCompletedRowsFromMutation(mutation, completed) : mutation
+            if (!partitionGameMutation(remaining, types, legacy).deferred) throw error
+            supported = legacy
+            if (!storeRef.current.outbox.some((queued) => queued.id === mutation.id)) continue
+            mutation = prepare(remaining, completed)
+            if (!mutation) continue
+            response = await replayMutation(mutation)
+          }
         } catch (replayError) {
           if (!isCasConflict(replayError)) throw replayError
 
@@ -655,7 +790,8 @@ export function useCloudSync(currentState, setState, dependencies = {}) {
       const finalConflictMessage = terminalConflict
         ? terminalConflict.error ?? TERMINAL_CONFLICT_MESSAGE
         : rebasedMutationPending ? CONFLICT_MESSAGE : null
-      store = commitStore({ ...store, lastError: finalConflictMessage })
+      const deferredMessage = store.outbox.some(schemaDeferred) ? SCHEMA_UPDATE_MESSAGE : null
+      store = commitStore({ ...store, lastError: finalConflictMessage ?? deferredMessage })
       const pendingDeleteCache = applyPendingSoftDeletes(store.cache, store.outbox)
       const pendingDeleteChanged = pendingDeleteCache !== store.cache
       if (pendingDeleteChanged) store = commitStore({ ...store, cache: pendingDeleteCache })
@@ -667,13 +803,13 @@ export function useCloudSync(currentState, setState, dependencies = {}) {
       if (fullSnapshot) clearInitialRetry()
       clearRetry()
       if (mountedRef.current) {
-        setError(finalConflictMessage)
+        setError(finalConflictMessage ?? deferredMessage)
         setStatus(terminalConflict
           ? 'conflict'
           : finalConflictMessage ? 'error' : pendingAfterReplay ? 'pending' : 'synced')
       }
       const result = finalConflictMessage || pendingAfterReplay
-        ? { ok: false, reason: 'error', fullSnapshot: initial }
+        ? { ok: false, reason: deferredMessage && !finalConflictMessage ? 'schema_update_needed' : 'error', fullSnapshot: initial }
         : { ok: true, fullSnapshot: initial }
       if (pendingAfterReplay) scheduleRetry()
       return result

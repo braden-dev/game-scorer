@@ -15,6 +15,24 @@ const ENTITY_TABLES = {
 const PAGE_SIZE = 1000
 const TIMESTAMP_COLUMNS = new Set(['created_at', 'updated_at', 'deleted_at', 'finished_at'])
 const INVALID_VERSION = Symbol('invalid row version')
+export const LEGACY_GAME_TYPES = Object.freeze(['farkle', 'dutch-blitz', 'three-thirteen'])
+
+export function isGameSchemaError(error) {
+  if (error?.code === 'PGRST205') {
+    return error.table === 'scorebook_game_types' || (!error.table && /scorebook_game_types/i.test(providerMessage(error)))
+  }
+  return ['23514', '23503'].includes(error?.code)
+    && /\b(?:games_game_id_check|games_game_id_supported_fkey)\b/.test(`${error.constraint ?? ''} ${providerMessage(error)}`)
+}
+
+function cloudError(error, table) {
+  const wrapped = new Error(`Supabase ${table}: ${providerMessage(error)}`, { cause: error })
+  for (const field of ['code', 'constraint', 'table', 'completedRows']) {
+    if (error?.[field] !== undefined) wrapped[field] = error[field]
+  }
+  wrapped.table ??= table
+  return wrapped
+}
 
 function providerMessage(error) {
   if (error && typeof error === 'object' && 'message' in error) return error.message
@@ -156,9 +174,9 @@ async function checked(response, table) {
   try {
     result = await response
   } catch (error) {
-    throw new Error(`Supabase ${table}: ${providerMessage(error)}`)
+    throw cloudError(error, table)
   }
-  if (result?.error) throw new Error(`Supabase ${table}: ${providerMessage(result.error)}`)
+  if (result?.error) throw cloudError(result.error, table)
   return result?.data ?? null
 }
 
@@ -198,7 +216,9 @@ function equalVersionConflictError(table) {
 function attachCompletedRows(error, canonicalRows) {
   if (error && typeof error === 'object' && canonicalRows
     && Object.values(canonicalRows).some((rows) => rows.length > 0)) {
-    error.completedRows = canonicalRows
+    error.completedRows = Object.fromEntries(TABLES.map(({ key }) => [
+      key, [...canonicalRows[key], ...(error.completedRows?.[key] ?? [])],
+    ]))
   }
   return error
 }
@@ -298,8 +318,24 @@ function entityValue(id, camelName, snakeName) {
 
 export function createCloudApi(client) {
   if (!client) throw new Error('Supabase client is required')
+  let gameTypes = null
 
   return {
+    // One shared read per session, with an explicit refresh on deferred replay.
+    async fetchGameTypes({ refresh = false } = {}) {
+      if (refresh) gameTypes = null
+      if (!gameTypes) {
+        gameTypes = checked(client.from('scorebook_game_types').select('game_id'), 'scorebook_game_types')
+          .then((rows) => (rows ?? []).map((row) => row.game_id))
+          .catch((error) => {
+            if (isGameSchemaError(error)) return LEGACY_GAME_TYPES
+            gameTypes = null
+            throw error
+          })
+      }
+      return new Set(await gameTypes)
+    },
+
     async fetchSnapshot() {
       const entries = await Promise.all(TABLES.map((definition) => readTable(client, definition)))
       return Object.fromEntries(entries)

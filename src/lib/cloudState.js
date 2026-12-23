@@ -1,8 +1,9 @@
+import { getGameRules, validGameSettings } from '../games/rules/index.js'
+
 const EPOCH_ISO = new Date(0).toISOString()
 const CLOUD_METADATA = Symbol.for('gamescorer.cloudMetadata')
 const ROUND_POSITION_OVERRIDE = Symbol('gamescorer.roundPositionOverride')
 const PLAYER_POSITION_OVERRIDE = Symbol('gamescorer.playerPositionOverride')
-const SUPPORTED_GAME_IDS = new Set(['farkle', 'dutch-blitz', 'three-thirteen'])
 const MAX_NAME_LENGTH = 80
 
 function rows(value) {
@@ -54,7 +55,7 @@ function isTombstone(row) {
 }
 
 function isSupportedGame(game) {
-  return SUPPORTED_GAME_IDS.has(field(game, 'gameId', 'game_id'))
+  return Boolean(getGameRules(field(game, 'gameId', 'game_id')))
 }
 
 function isRecord(value) {
@@ -72,26 +73,6 @@ function warnMalformedRemote(kind, row, reason) {
   console.warn(`[scorebook] Skipping malformed remote ${kind} (${identity}): ${reason}`)
 }
 
-const REMOTE_SETTING_TYPES = {
-  farkle: {
-    target: 'number', opening: 'number', straight: 'number', threePairs: 'number',
-    twoTriplets: 'number', multiRule: 'string',
-  },
-  'dutch-blitz': { target: 'number', blitzPenalty: 'number' },
-  'three-thirteen': {
-    rounds: 'number', faceValue: 'string', aceValue: 'number', jokerValue: 'number', firstOutBonus: 'number',
-  },
-}
-
-function validRemoteSettings(gameId, settings) {
-  if (!isRecord(settings)) return false
-  return Object.entries(settings).every(([key, value]) => {
-    const expectedType = REMOTE_SETTING_TYPES[gameId]?.[key]
-    if (!expectedType) return true
-    return typeof value === expectedType && (expectedType !== 'number' || Number.isFinite(value))
-  })
-}
-
 function validRemoteRow(kind, row) {
   if (!isRecord(row)) return false
   if (kind === 'person') {
@@ -100,9 +81,11 @@ function validRemoteRow(kind, row) {
   }
   if (kind === 'game') {
     return typeof row.id === 'string' && row.id.length > 0
-      && (isTombstone(row)
-        ? (row.game_id === undefined || isSupportedGame(row))
-        : isSupportedGame(row) && validRemoteSettings(row.game_id, row.settings))
+      && ((row.game_id === undefined && isTombstone(row))
+        || (typeof row.game_id === 'string' && row.game_id.trim().length > 0))
+      && (isTombstone(row) || (isSupportedGame(row)
+        ? validGameSettings(row.game_id, row.settings)
+        : isRecord(row.settings)))
   }
   if (kind === 'player') {
     return typeof row.game_id === 'string' && row.game_id.length > 0
@@ -239,6 +222,7 @@ export function mergeCloudCache(cache, state) {
     roster: Array.isArray(state?.roster) ? state.roster : [],
     activeGameId: state?.activeGameId ?? null,
   }
+  if (!next.unsupportedGames && cache?.unsupportedGames) next.unsupportedGames = cache.unsupportedGames
   copyCloudMetadata(next, state)
   copyCloudMetadata(next, cache)
   return next
@@ -319,6 +303,9 @@ export function mergeMigrationState(localState, cloudState) {
     roster: mergeMigrationRecords(rows(local.roster), rows(cloud.roster), deletedPeople),
     games,
     activeGameId: local.activeGameId ?? null,
+  }
+  if (local.unsupportedGames || cloud.unsupportedGames) {
+    merged.unsupportedGames = mergeMigrationRecords(local.unsupportedGames, cloud.unsupportedGames, deletedGames)
   }
   return setMetadata(merged, mergeMigrationMetadata(localMetadata, cloudMetadata))
 }
@@ -862,7 +849,11 @@ export function fromRemoteRows(input = {}, activeGameId = null) {
     }
   })
 
-  return setMetadata({ games: nestedGames, roster, activeGameId }, {
+  // Retain future games for backup without passing them to an older evaluator or writer.
+  const unsupportedGames = nestedGames.filter((game) => !isSupportedGame(game))
+  const state = { games: nestedGames.filter(isSupportedGame), roster, activeGameId }
+  if (unsupportedGames.length) state.unsupportedGames = unsupportedGames
+  return setMetadata(state, {
     roster: validPeople
       .filter(isTombstone)
       .map((person) => tombstoneRecord(person, person.id)),

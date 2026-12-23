@@ -1,18 +1,8 @@
+import { getGameRules, validGameSettings } from '../games/rules/index.js'
+
 const FORMAT = 'gamescorer-backup'
 const VERSION = 1
 const MAX_NAME_LENGTH = 80
-const SUPPORTED_GAME_IDS = new Set(['farkle', 'dutch-blitz', 'three-thirteen'])
-const SETTING_TYPES = {
-  farkle: {
-    target: 'number', opening: 'number', straight: 'number', threePairs: 'number',
-    twoTriplets: 'number', multiRule: 'string',
-  },
-  'dutch-blitz': { target: 'number', blitzPenalty: 'number' },
-  'three-thirteen': {
-    rounds: 'number', faceValue: 'string', aceValue: 'number', jokerValue: 'number', firstOutBonus: 'number',
-  },
-}
-
 function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
@@ -29,15 +19,6 @@ function validName(value) {
 
 function oversizedName(value) {
   return typeof value === 'string' && Array.from(value.trim()).length > MAX_NAME_LENGTH
-}
-
-function validSettings(gameId, settings) {
-  if (!isRecord(settings)) return false
-  return Object.entries(settings).every(([key, value]) => {
-    const expectedType = SETTING_TYPES[gameId]?.[key]
-    if (!expectedType) return true
-    return typeof value === expectedType && (expectedType !== 'number' || Number.isFinite(value))
-  })
 }
 
 function validPerson(person) {
@@ -67,8 +48,10 @@ function validRound(round, playerIds) {
 }
 
 function validGame(game) {
-  if (!isRecord(game) || !validId(game.id) || !SUPPORTED_GAME_IDS.has(game.gameId)) return false
-  if (!validSettings(game.gameId, game.settings)) return false
+  if (!isRecord(game) || !validId(game.id) || !validId(game.gameId)) return false
+  if (getGameRules(game.gameId)
+    ? !validGameSettings(game.gameId, game.settings)
+    : !isRecord(game.settings)) return false
   if (!Array.isArray(game.players) || !Array.isArray(game.rounds)) return false
   if (!game.players.every(validPlayer)) return false
   const playerIds = new Set(game.players.map((player) => player.id))
@@ -90,7 +73,7 @@ export function buildBackup(state) {
       version: VERSION,
       exportedAt: new Date().toISOString(),
       roster: state.roster,
-      games: state.games,
+      games: [...state.games, ...(state.unsupportedGames ?? [])],
     },
     null,
     2,
@@ -144,7 +127,8 @@ export function parseBackup(text) {
   return {
     ...data,
     roster,
-    games,
+    games: games.filter((game) => getGameRules(game.gameId)),
+    unsupportedGames: games.filter((game) => !getGameRules(game.gameId)),
     invalid: {
       players: data.roster.length - roster.length,
       games: data.games.length - games.length,
@@ -159,18 +143,26 @@ export function parseBackup(text) {
  * sharing an id is treated as the same record and left alone.
  */
 export function mergeBackup(state, backup) {
-  const sourceGames = Array.isArray(backup?.games) ? backup.games : []
+  const sourceGames = [
+    ...(Array.isArray(backup?.games) ? backup.games : []),
+    ...(Array.isArray(backup?.unsupportedGames) ? backup.unsupportedGames : []),
+  ]
   const sourceRoster = Array.isArray(backup?.roster) ? backup.roster : []
   const validGames = sourceGames.filter(validGame)
   const validRoster = sourceRoster.filter(validPerson)
   const invalidGames = (backup?.invalid?.games ?? 0) + sourceGames.length - validGames.length
   const invalidPlayers = (backup?.invalid?.players ?? 0) + sourceRoster.length - validRoster.length
   const oversizedNames = (backup?.invalid?.oversizedNames ?? 0) + oversizedNameCount({ games: sourceGames, roster: sourceRoster })
-  const gameIds = new Set((Array.isArray(state?.games) ? state.games : []).map((g) => g.id))
+  const gameIds = new Set([...(state.games ?? []), ...(state.unsupportedGames ?? [])].map((g) => g.id))
   const rosterIds = new Set((Array.isArray(state?.roster) ? state.roster : []).map((p) => p.id))
   const rosterNames = new Set((Array.isArray(state?.roster) ? state.roster : []).map((p) => p.name.toLowerCase()))
 
-  const newGames = validGames.filter((g) => !gameIds.has(g.id))
+  const newGames = validGames.filter((game) => {
+    if (gameIds.has(game.id)) return false
+    gameIds.add(game.id)
+    return true
+  })
+  const unsupportedGames = [...(state.unsupportedGames ?? []), ...newGames.filter((g) => !getGameRules(g.gameId))]
   const newPlayers = validRoster.filter(
     (p) => !rosterIds.has(p.id) && !rosterNames.has(p.name.toLowerCase()),
   )
@@ -178,7 +170,8 @@ export function mergeBackup(state, backup) {
   return {
     state: {
       ...state,
-      games: [...state.games, ...newGames],
+      games: [...state.games, ...newGames.filter((game) => getGameRules(game.gameId))],
+      ...(unsupportedGames.length ? { unsupportedGames } : {}),
       roster: [...state.roster, ...newPlayers],
     },
     added: { games: newGames.length, players: newPlayers.length },

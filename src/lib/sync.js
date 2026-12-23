@@ -146,7 +146,7 @@ function mergeRecords(localRecords, remoteRecords, remoteFallback = 0, localFall
   const remote = Array.isArray(remoteRecords) ? remoteRecords : []
   const localById = indexRecords(local, localFallback)
   const remoteById = indexRecords(remote, remoteFallback)
-  const ids = [...localById.keys(), ...remoteById.keys().filter((id) => !localById.has(id))]
+  const ids = [...localById.keys(), ...[...remoteById.keys()].filter((id) => !localById.has(id))]
   const merged = []
 
   for (const id of ids) {
@@ -410,7 +410,7 @@ function mergeGames(localGames, remoteGames, lastSyncAt, localMetadata, remoteMe
   const remote = Array.isArray(remoteGames) ? remoteGames : []
   const localById = indexRecords(local, 0)
   const remoteById = indexRecords(remote, lastSyncAt)
-  const ids = [...localById.keys(), ...remoteById.keys().filter((id) => !localById.has(id))]
+  const ids = [...localById.keys(), ...[...remoteById.keys()].filter((id) => !localById.has(id))]
   const merged = []
 
   for (const id of ids) {
@@ -497,7 +497,8 @@ export function removeMutation(store, mutationId) {
   return {
     ...normalized,
     outbox: normalized.outbox.filter((mutation) => mutation?.id !== mutationId),
-    initialMigrationCompleted: normalized.initialMigrationCompleted || Boolean(removedMutation?.initialMigration),
+    initialMigrationCompleted: normalized.initialMigrationCompleted || Boolean(removedMutation?.initialMigration
+      && !normalized.outbox.some((entry) => entry.id !== mutationId && entry.initialMigration)),
   }
 }
 
@@ -600,6 +601,16 @@ export function mergeRemoteState(localState, remoteState, lastSyncAt = null) {
     activeGameId: local.activeGameId,
   }
 
+  if (local.unsupportedGames || remote.unsupportedGames) {
+    const unknown = [...(local.unsupportedGames ?? []), ...(remote.unsupportedGames ?? [])]
+    const ids = new Set(unknown.map((game) => game.id))
+    const relevant = (metadata) => metadataRecords(metadata, 'games').filter((record) => ids.has(record.id))
+    merged.unsupportedGames = mergeGames(
+      [...(local.unsupportedGames ?? []), ...relevant(localMetadata)],
+      [...(remote.unsupportedGames ?? []), ...relevant(remoteMetadata)],
+      syncFallback, localMetadata, remoteMetadata,
+    )
+  }
   Object.defineProperty(merged, CLOUD_METADATA, {
     value: compactCloudMetadata({
       roster: [...metadataRecords(localMetadata, 'roster'), ...metadataRecords(remoteMetadata, 'roster')],
