@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { num } from '../lib/util.js'
 import { NumberField } from '../components/fields.jsx'
+import { buzz, playSound } from '../fx/index.js'
 
 const RANKS = [
   { key: 'A', label: 'A', rank: 1 },
@@ -34,33 +35,109 @@ export function wildFor(roundIndex) {
   return { rank, label: found ? found.label : String(rank), cards: rank }
 }
 
-function HandCalculator({ settings, onUse, onClose }) {
+const SUITS = ['♠', '♥', '♣', '♦']
+const RAIL_RANKS = ['3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']
+
+function suitFor(index) {
+  return SUITS[index % SUITS.length]
+}
+
+/** Gold-foil card that flips to the new wild rank each round. */
+export function WildBadge({ roundIndex, className = '' }) {
+  const wild = wildFor(roundIndex)
+  return (
+    <span className={`wild-badge ${className}`.trim()} key={roundIndex} aria-label={`${wild.label}s are wild this round`}>
+      <span className="wild-badge-card">
+        <span className="wild-badge-rank">{wild.label}</span>
+        <span className="wild-badge-word">wild</span>
+      </span>
+    </span>
+  )
+}
+
+/** 3 4 5 6 7 8 9 10 J Q K progression rail, trimmed to the house round count. */
+export function RoundRail({ roundsPlayed, totalRounds = 11, className = '' }) {
+  const ranks = RAIL_RANKS.slice(0, Math.max(1, Math.min(11, totalRounds)))
+  return (
+    <ol className={`round-rail ${className}`.trim()} aria-label={`Round ${Math.min(roundsPlayed + 1, ranks.length)} of ${ranks.length}`}>
+      {ranks.map((rank, index) => {
+        const state = index < roundsPlayed ? 'done' : index === roundsPlayed ? 'current' : 'upcoming'
+        return (
+          <li key={rank} className={`rail-stop ${state}`} aria-current={state === 'current' ? 'step' : undefined}>
+            <span>{rank}</span>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+function HeaderAccent({ game }) {
+  const total = Math.min(11, game.settings.rounds)
+  const played = game.rounds.length
+  const finished = played >= total
+  return (
+    <div className="thirteen-accent">
+      {!finished && <WildBadge roundIndex={played} />}
+      <div className="thirteen-accent-copy">
+        <strong>{finished ? 'All rounds dealt' : `Round ${played + 1} · deal ${wildFor(played).cards}`}</strong>
+        <RoundRail roundsPlayed={played} totalRounds={total} />
+      </div>
+    </div>
+  )
+}
+
+function HandCalculator({ settings, roundIndex = 0, onUse, onClose }) {
   const [counts, setCounts] = useState({})
+  const wild = wildFor(roundIndex)
   const ranks = settings.jokerValue > 0 ? [...RANKS, { key: 'JOKER', label: '★', rank: 99 }] : RANKS
   const total = Object.entries(counts).reduce((sum, [k, n]) => sum + cardValue(k, settings) * n, 0)
   const cards = Object.values(counts).reduce((a, b) => a + b, 0)
+  const handSize = wild.cards
+  const over = cards > handSize
 
-  const bump = (key, delta) =>
+  const bump = (key, delta) => {
     setCounts((prev) => ({ ...prev, [key]: Math.max(0, (prev[key] || 0) + delta) }))
+    if (delta > 0) {
+      playSound('flick')
+      buzz('card')
+    }
+  }
 
   return (
-    <div className="calc">
-      <p className="calc-hint">Tap each card still in the hand. Tap the − row to undo.</p>
+    <div className="calc hand-calc">
+      <p className="calc-hint">Tap each card still in the hand. Right-click a card or tap its badge to take one back.</p>
       <div className="card-grid">
-        {ranks.map((r) => (
-          <button
-            key={r.key}
-            type="button"
-            className={`playing-card${counts[r.key] ? ' active' : ''}`}
-            onClick={() => bump(r.key, 1)}
-            onContextMenu={(e) => { e.preventDefault(); bump(r.key, -1) }}
-          >
-            <span className="pc-rank">{r.label}</span>
-            <span className="pc-val">{cardValue(r.key, settings)}</span>
-            {counts[r.key] > 0 && <span className="pc-count">{counts[r.key]}</span>}
-          </button>
-        ))}
+        {ranks.map((r, index) => {
+          const isWild = r.rank === wild.rank
+          const suit = r.key === 'JOKER' ? '★' : suitFor(index)
+          const red = suit === '♥' || suit === '♦'
+          return (
+            <span key={r.key} className={`playing-card-wrap${counts[r.key] ? ' active' : ''}`}>
+              <button
+                type="button"
+                className={`playing-card${counts[r.key] ? ' active' : ''}${isWild ? ' wild' : ''}${red ? ' red' : ''}`}
+                onClick={() => bump(r.key, 1)}
+                onContextMenu={(e) => { e.preventDefault(); bump(r.key, -1) }}
+                aria-label={`Add ${r.label}${isWild ? ' (wild)' : ''}, ${cardValue(r.key, settings)} points`}
+              >
+                <span className="pc-corner" aria-hidden="true">{r.label}<i>{suit}</i></span>
+                <span className="pc-rank">{r.label}</span>
+                <span className="pc-suit" aria-hidden="true">{suit}</span>
+                <span className="pc-val">{isWild ? 'WILD' : cardValue(r.key, settings)}</span>
+              </button>
+              {counts[r.key] > 0 && (
+                <button type="button" className="pc-count" onClick={() => bump(r.key, -1)} aria-label={`Remove ${r.label}`}>
+                  {counts[r.key]}
+                </button>
+              )}
+            </span>
+          )
+        })}
       </div>
+      <p className="wild-note">
+        <span className="wild-chip">{wild.label}s wild</span> A wild still stuck in your hand counts its face value ({cardValue(wild.label, settings)} points).
+      </p>
       <div className="dice-row subtle wrap">
         {ranks.filter((r) => counts[r.key]).map((r) => (
           <button key={r.key} type="button" className="minus" onClick={() => bump(r.key, -1)}>
@@ -71,8 +148,12 @@ function HandCalculator({ settings, onUse, onClose }) {
       <div className="calc-result">
         <div className="calc-total">
           <span className="calc-total-value">{total}</span>
-          <span className="calc-total-label">penalty · {cards} card{cards === 1 ? '' : 's'}</span>
+          <span className="calc-total-label">penalty</span>
         </div>
+        <p className={`cards-counted${over ? ' over' : ''}`}>
+          {cards} of {handSize} cards counted
+          {over && <small>That is more than this round deals — double-check the hand.</small>}
+        </p>
       </div>
       <div className="calc-actions">
         <button type="button" className="btn ghost" onClick={() => setCounts({})}>Clear</button>
@@ -94,7 +175,7 @@ function scoreEntry(entry, settings) {
   return num(entry.points)
 }
 
-function EntryFields({ entry, setEntry, settings }) {
+function EntryFields({ entry, setEntry, settings, roundIndex }) {
   const [showCalc, setShowCalc] = useState(false)
   const bonus = settings.firstOutBonus
   const alsoOut = entry.out && !entry.first
@@ -145,6 +226,7 @@ function EntryFields({ entry, setEntry, settings }) {
       {showCalc && (
         <HandCalculator
           settings={settings}
+          roundIndex={roundIndex}
           onClose={() => setShowCalc(false)}
           onUse={(points) => {
             setEntry({ ...entry, points: String(points), out: false, first: false })
@@ -194,7 +276,7 @@ export default {
   name: '3-13',
   tagline: 'Eleven rounds of rummy, wilds every hand',
   icon: '🃏',
-  accent: '#a78bfa',
+  accent: '#A48AF0',
   minPlayers: 2,
   maxPlayers: 8,
   betterIs: 'low',
@@ -257,7 +339,9 @@ export default {
     if (entry.out) return '✓ out'
     return String(num(entry.points))
   },
+  scorePad: { field: 'points', allowNegative: () => false, quickAdds: [5, 10], apply: (entry, value) => ({ ...entry, points: value, out: false, first: false }) },
   EntryFields,
+  HeaderAccent,
   Rules,
 
   /**

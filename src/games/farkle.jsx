@@ -1,76 +1,280 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { num } from '../lib/util.js'
 import { NumberField } from '../components/fields.jsx'
+import { buzz, playSound } from '../fx/index.js'
+import Stamp from '../ui/Stamp.jsx'
+import Odometer from '../ui/Odometer.jsx'
+import DieFace from './DieFace.jsx'
 import { scoreDice, describeDice } from './farkleScoring.js'
+import { bustProbability, formatOdds, riskBand } from './farkleOdds.js'
 
-const DIE_PIPS = {
-  1: [[1, 1]],
-  2: [[0, 0], [2, 2]],
-  3: [[0, 0], [1, 1], [2, 2]],
-  4: [[0, 0], [0, 2], [2, 0], [2, 2]],
-  5: [[0, 0], [0, 2], [1, 1], [2, 0], [2, 2]],
-  6: [[0, 0], [0, 1], [0, 2], [2, 0], [2, 1], [2, 2]],
+const FACES = [1, 2, 3, 4, 5, 6]
+const EMPTY = [0, 0, 0, 0, 0, 0, 0]
+const LONG_PRESS_MS = 450
+
+function sumCounts(counts) {
+  return counts.reduce((a, b) => a + b, 0)
 }
 
-function Die({ face, count, onClick, active }) {
+/**
+ * One tappable die with three ways to take a die back: right-click,
+ * long-press, or tapping its count badge.
+ */
+function Die({ face, count, onAdd, onRemove, disabled }) {
+  const timer = useRef(null)
+  const longPressed = useRef(false)
+  const clear = () => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = null
+  }
+  useEffect(() => clear, [])
+
   return (
-    <button type="button" className={`die${active ? ' active' : ''}`} onClick={onClick}>
-      <span className="die-face">
-        {DIE_PIPS[face].map(([r, c], i) => (
-          <span key={i} className="pip" style={{ gridRow: r + 1, gridColumn: c + 1 }} />
-        ))}
-      </span>
-      <span className="die-count">{count}</span>
-    </button>
+    <span className={`die-wrap${count > 0 ? ' active' : ''}`}>
+      <button
+        type="button"
+        className={`die${count > 0 ? ' active' : ''}`}
+        aria-label={`Add a ${face}${count ? ` (${count} selected)` : ''}`}
+        disabled={disabled && count === 0}
+        onClick={() => {
+          if (longPressed.current) {
+            longPressed.current = false
+            return
+          }
+          if (!disabled) onAdd()
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          if (longPressed.current) return
+          clear()
+          if (count > 0) onRemove()
+        }}
+        onPointerDown={(e) => {
+          longPressed.current = false
+          clear()
+          if (count > 0 && (e.button === 0 || e.button === undefined)) {
+            timer.current = setTimeout(() => {
+              longPressed.current = true
+              onRemove()
+            }, LONG_PRESS_MS)
+          }
+        }}
+        onPointerUp={clear}
+        onPointerLeave={clear}
+        onPointerCancel={clear}
+      >
+        <DieFace face={face} />
+      </button>
+      {count > 0 && (
+        <button
+          type="button"
+          className="die-count"
+          onClick={onRemove}
+          aria-label={`Remove a ${face}`}
+        >
+          {count}
+        </button>
+      )}
+    </span>
   )
 }
 
-function Calculator({ settings, onUse, onClose }) {
-  const [counts, setCounts] = useState([0, 0, 0, 0, 0, 0, 0])
-  const used = counts.reduce((a, b) => a + b, 0)
-  const result = useMemo(() => scoreDice(counts, settings), [counts, settings])
-  const breakdown = useMemo(() => (used ? describeDice(counts, settings) : []), [counts, settings, used])
-  const hot = used === 6 && result.dice === 6
-
+/** Dice picker shared by the turn tracker. `max` caps how many dice can be selected. */
+function DicePicker({ counts, setCounts, max = 6 }) {
+  const used = sumCounts(counts)
   const bump = (face, delta) => {
     setCounts((prev) => {
-      const total = prev.reduce((a, b) => a + b, 0)
-      if (delta > 0 && total >= 6) return prev
+      const total = sumCounts(prev)
+      if (delta > 0 && total >= max) return prev
       const next = prev.slice()
       next[face] = Math.max(0, next[face] + delta)
       return next
     })
+    if (delta > 0) {
+      playSound('clack')
+      buzz('die')
+    } else {
+      playSound('flick')
+    }
   }
-
   return (
-    <div className="calc">
-      <p className="calc-hint">Tap a die to add it ({6 - used} left). Right-click or long-press to remove.</p>
+    <>
       <div className="dice-row">
-        {[1, 2, 3, 4, 5, 6].map((face) => (
+        {FACES.map((face) => (
           <Die
             key={face}
             face={face}
             count={counts[face]}
-            active={counts[face] > 0}
-            onClick={() => bump(face, 1)}
+            disabled={used >= max}
+            onAdd={() => bump(face, 1)}
+            onRemove={() => bump(face, -1)}
           />
         ))}
       </div>
       <div className="dice-row subtle">
-        {[1, 2, 3, 4, 5, 6].map((face) => (
-          <button key={face} type="button" className="minus" onClick={() => bump(face, -1)} disabled={!counts[face]}>
+        {FACES.map((face) => (
+          <button
+            key={face}
+            type="button"
+            className="minus"
+            onClick={() => bump(face, -1)}
+            disabled={!counts[face]}
+            aria-label={`Remove a ${face}`}
+          >
             −{face}
           </button>
         ))}
       </div>
+    </>
+  )
+}
+
+function RiskArc({ probability, diceLeft }) {
+  const band = riskBand(probability)
+  const pct = probability === null ? 0 : probability
+  const radius = 30
+  const length = Math.PI * radius
+  return (
+    <div className={`risk-arc risk-${band}`} role="img" aria-label={`Bust risk ${formatOdds(probability)} rolling ${diceLeft} dice`}>
+      <svg viewBox="0 0 72 42" width="96" height="56" aria-hidden="true">
+        <path d="M6 38 A30 30 0 0 1 66 38" className="risk-track" />
+        <path
+          d="M6 38 A30 30 0 0 1 66 38"
+          className="risk-fill"
+          style={{ strokeDasharray: `${length}`, strokeDashoffset: `${length * (1 - pct)}` }}
+        />
+      </svg>
+      <span className="risk-value">{formatOdds(probability)}</span>
+      <span className="risk-label">bust risk · {diceLeft} {diceLeft === 1 ? 'die' : 'dice'}</span>
+    </div>
+  )
+}
+
+/**
+ * Live turn tracker: set aside scoring dice keep by keep, watch the bust odds
+ * for the dice still in hand, then Bank or Farkle.
+ */
+export function TurnTracker({ settings, onBank, onFarkle, onTick, opening = 0, onBoard = true }) {
+  const [keeps, setKeeps] = useState([])
+  const [diceLeft, setDiceLeft] = useState(6)
+  const [hotStreak, setHotStreak] = useState(0)
+  const [counts, setCounts] = useState(EMPTY)
+  const [moment, setMoment] = useState(null) // { kind, label, sub, key }
+
+  const selection = useMemo(() => scoreDice(counts, settings), [counts, settings])
+  const selected = sumCounts(counts)
+  const breakdown = useMemo(() => (selected ? describeDice(counts, settings) : []), [counts, settings, selected])
+  const turnPoints = keeps.reduce((sum, keep) => sum + keep.score, 0)
+  const risk = bustProbability(diceLeft, settings)
+  const strayDice = selected > 0 && selection.dice < selected
+  const canKeep = selected > 0 && selection.score > 0 && !strayDice
+  const belowOpening = !onBoard && opening > 0 && turnPoints < opening
+
+  const tick = (patch) => {
+    onTick?.({
+      points: turnPoints,
+      diceLeft,
+      hotDice: hotStreak,
+      status: 'rolling',
+      bustRisk: risk,
+      ...patch,
+    })
+  }
+
+  const keep = () => {
+    if (!canKeep) return
+    const remaining = diceLeft - selection.dice
+    const nextPoints = turnPoints + selection.score
+    setKeeps((prev) => [...prev, { score: selection.score, dice: selection.dice, before: diceLeft, hot: remaining <= 0 }])
+    setCounts(EMPTY)
+    if (remaining <= 0) {
+      setDiceLeft(6)
+      setHotStreak((n) => n + 1)
+      setMoment({ kind: 'hot', label: 'Hot dice', sub: `${hotStreak + 1}× · roll all six`, key: Date.now() })
+      playSound('hot')
+      buzz('hot')
+      tick({ points: nextPoints, diceLeft: 6, hotDice: hotStreak + 1, bustRisk: bustProbability(6, settings) })
+    } else {
+      setDiceLeft(remaining)
+      playSound('ting')
+      buzz('snap')
+      tick({ points: nextPoints, diceLeft: remaining, bustRisk: bustProbability(remaining, settings) })
+    }
+  }
+
+  const undoKeep = () => {
+    const last = keeps.at(-1)
+    if (!last) return
+    setKeeps((prev) => prev.slice(0, -1))
+    setDiceLeft(last.before)
+    if (last.hot) setHotStreak((n) => Math.max(0, n - 1))
+    playSound('flick')
+  }
+
+  const reset = () => {
+    setKeeps([])
+    setDiceLeft(6)
+    setHotStreak(0)
+    setCounts(EMPTY)
+  }
+
+  const bank = () => {
+    if (turnPoints <= 0) return
+    setMoment({ kind: 'bank', label: 'Bank', sub: `+${turnPoints.toLocaleString()}`, key: Date.now() })
+    playSound('bank')
+    buzz('crown')
+    onTick?.({ points: turnPoints, diceLeft, hotDice: hotStreak, status: 'banked', bustRisk: null })
+    onBank(turnPoints)
+    reset()
+  }
+
+  const farkle = () => {
+    setMoment({ kind: 'farkle', label: 'Farkle', sub: turnPoints ? `−${turnPoints.toLocaleString()} lost` : null, key: Date.now() })
+    playSound('womp')
+    buzz('bust')
+    onTick?.({ points: 0, diceLeft, hotDice: hotStreak, status: 'farkled', bustRisk: null })
+    onFarkle()
+    reset()
+  }
+
+  return (
+    <div className={`turn-tracker${moment?.kind === 'farkle' ? ' shake' : ''}`} key={moment?.kind === 'farkle' ? moment.key : 'tracker'}>
+      <div className="turn-head">
+        <div className="turn-points">
+          <span className="turn-points-label">This turn</span>
+          <Odometer value={turnPoints} className="turn-points-value" />
+          {hotStreak > 0 && (
+            <span className="hot-streak" aria-label={`${hotStreak} hot dice this turn`}>
+              {Array.from({ length: Math.min(hotStreak, 5) }, (_, i) => <span key={i} className="flame">🔥</span>)}
+            </span>
+          )}
+        </div>
+        <RiskArc probability={risk} diceLeft={diceLeft} />
+      </div>
+
+      <div className="dice-left" aria-label={`${diceLeft} dice left to roll`}>
+        {[0, 1, 2, 3, 4, 5].map((i) => (
+          <span key={i} className={`dice-left-pip${i < diceLeft ? ' live' : ''}`} />
+        ))}
+        <span className="dice-left-label">{diceLeft} to roll</span>
+      </div>
+
+      {moment && (
+        <div className="turn-moment" key={moment.key}>
+          <Stamp kind={moment.kind} label={moment.label} sublabel={moment.sub} />
+        </div>
+      )}
+
+      <p className="calc-hint">Tap the scoring dice you set aside ({diceLeft - selected} of {diceLeft} left). Long-press, right-click, or tap a badge to take one back.</p>
+      <DicePicker counts={counts} setCounts={setCounts} max={diceLeft} />
 
       <div className="calc-result">
         <div className="calc-total">
-          <span className="calc-total-value">{result.score.toLocaleString()}</span>
-          <span className="calc-total-label">points</span>
+          <span className="calc-total-value">{selection.score.toLocaleString()}</span>
+          <span className="calc-total-label">this keep</span>
         </div>
         <ul className="calc-breakdown">
-          {breakdown.length === 0 && <li className="muted">Select the dice you set aside.</li>}
+          {breakdown.length === 0 && <li className="muted">Pick the dice you are keeping.</li>}
           {breakdown.map((b, i) => (
             <li key={i} className={b.points === 0 ? 'muted' : ''}>
               <span>{b.label}</span>
@@ -78,29 +282,41 @@ function Calculator({ settings, onUse, onClose }) {
             </li>
           ))}
         </ul>
-        {used > 0 && result.score === 0 && <p className="calc-flag farkle">Farkle! No scoring dice.</p>}
-        {hot && <p className="calc-flag hot">Hot dice — all six scored, roll again!</p>}
       </div>
+      {strayDice && <p className="calc-flag farkle">Only set aside dice that score.</p>}
+      {keeps.length > 0 && (
+        <ol className="keep-trail" aria-label="Kept so far">
+          {keeps.map((k, i) => <li key={i}>+{k.score.toLocaleString()}</li>)}
+        </ol>
+      )}
+      {belowOpening && turnPoints > 0 && (
+        <p className="entry-note">Needs {opening.toLocaleString()}+ this turn to get on the board.</p>
+      )}
 
-      <div className="calc-actions">
-        <button type="button" className="btn ghost" onClick={() => setCounts([0, 0, 0, 0, 0, 0, 0])}>Clear</button>
-        <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
-        <button type="button" className="btn primary" onClick={() => onUse(result.score)}>
-          Add {result.score.toLocaleString()}
+      <div className="turn-actions">
+        <button type="button" className="btn ghost" onClick={undoKeep} disabled={!keeps.length}>Undo keep</button>
+        <button type="button" className="btn" onClick={keep} disabled={!canKeep}>
+          Keep {canKeep ? selection.score.toLocaleString() : ''}
+        </button>
+        <button type="button" className="btn danger-ghost farkle-btn" onClick={farkle}>Farkle</button>
+        <button type="button" className="btn primary bank-btn" onClick={bank} disabled={turnPoints <= 0}>
+          Bank {turnPoints > 0 ? turnPoints.toLocaleString() : ''}
         </button>
       </div>
     </div>
   )
 }
 
-function EntryFields({ entry, setEntry, settings, totals, player }) {
-  const [showCalc, setShowCalc] = useState(false)
+function EntryFields({ entry, setEntry, settings, totals, player, onTurnTick }) {
+  const [tracking, setTracking] = useState(false)
+  const [bust, setBust] = useState(0)
   const onBoard = totals?.[player.id]?.onBoard
   const value = num(entry.score)
   const wouldBank = onBoard || value >= settings.opening
+  const isFarkle = entry.score !== '' && value === 0
 
   return (
-    <div className="entry-fields">
+    <div className="entry-fields farkle-entry">
       <div className="entry-main">
         <NumberField
           value={entry.score}
@@ -108,11 +324,26 @@ function EntryFields({ entry, setEntry, settings, totals, player }) {
           placeholder="0"
           suffix="pts"
         />
-        <button type="button" className="chip danger" onClick={() => setEntry({ ...entry, score: '0' })}>
+        <button
+          type="button"
+          className={`chip danger farkle-chip${isFarkle ? ' active' : ''}`}
+          key={`farkle-${bust}`}
+          onClick={() => {
+            setBust((n) => n + 1)
+            playSound('womp')
+            buzz('bust')
+            setEntry({ ...entry, score: '0' })
+          }}
+        >
           Farkle
         </button>
-        <button type="button" className="chip" onClick={() => setShowCalc((s) => !s)}>
-          {showCalc ? 'Hide dice' : 'Dice calc'}
+        <button
+          type="button"
+          className={`chip${tracking ? ' active' : ''}`}
+          onClick={() => setTracking((s) => !s)}
+          aria-expanded={tracking}
+        >
+          {tracking ? 'Hide tracker' : 'Track turn'}
         </button>
       </div>
       {!onBoard && settings.opening > 0 && (
@@ -122,22 +353,63 @@ function EntryFields({ entry, setEntry, settings, totals, player }) {
             : `Not on the board yet — needs ${settings.opening.toLocaleString()}+ in one turn to bank`}
         </p>
       )}
-      {showCalc && (
-        <Calculator
+      {tracking && (
+        <TurnTracker
           settings={settings}
-          onClose={() => setShowCalc(false)}
-          onUse={(score) => {
-            setEntry({ ...entry, score: String(num(entry.score) + score) })
-            setShowCalc(false)
-          }}
+          opening={settings.opening}
+          onBoard={Boolean(onBoard)}
+          onTick={onTurnTick}
+          onBank={(points) => setEntry({ ...entry, score: String(points) })}
+          onFarkle={() => setEntry({ ...entry, score: '0' })}
         />
       )}
     </div>
   )
 }
 
+/** GameView header accent: whose turn is it and how close is the finish line. */
+function HeaderAccent({ game, standings, config }) {
+  const turn = game.rounds.length + 1
+  const leader = standings[0]
+  const second = standings[1]
+  const target = config?.target ?? game.settings.target
+  const offBoard = standings.filter((row) => row.onBoard === false)
+  const toGo = leader ? Math.max(0, target - leader.total) : target
+  const finalStretch = leader && leader.total > 0 && toGo > 0 && toGo <= Math.max(1000, target * 0.1)
+  return (
+    <div className={`turn-spotlight${finalStretch ? ' final' : ''}`} aria-live="polite">
+      <span className="spotlight-turn">
+        <small>Turn</small>
+        <strong>{turn}</strong>
+      </span>
+      <span className="spotlight-copy">
+        {leader && leader.total > 0 ? (
+          <>
+            <strong>{leader.player.name}</strong>
+            {second && leader.total > second.total
+              ? ` leads by ${(leader.total - second.total).toLocaleString()}`
+              : second ? ' is tied for the lead' : ' is on the board'}
+            {` · ${toGo.toLocaleString()} to ${target.toLocaleString()}`}
+          </>
+        ) : (
+          <>Everyone starts at zero · first to {target.toLocaleString()}</>
+        )}
+        {offBoard.length > 0 && game.settings.opening > 0 && (
+          <small>
+            {offBoard.length === standings.length
+              ? `Bank ${game.settings.opening.toLocaleString()}+ in one turn to get on the board`
+              : `${offBoard.map((row) => row.player.name).join(', ')} still need${offBoard.length === 1 ? 's' : ''} ${game.settings.opening.toLocaleString()}+ to get on the board`}
+          </small>
+        )}
+      </span>
+      {finalStretch && <span className="badge live">Final stretch</span>}
+    </div>
+  )
+}
+
 function Rules({ settings }) {
   const s = settings
+  const odds = [6, 5, 4, 3, 2, 1].map((n) => ({ n, p: bustProbability(n, s) }))
   return (
     <div className="rules">
       <h4>How to play</h4>
@@ -163,6 +435,14 @@ function Rules({ settings }) {
           <tr><td>Two triplets</td><td>{s.twoTriplets ? s.twoTriplets.toLocaleString() : 'off'}</td></tr>
         </tbody>
       </table>
+      <h4>Odds of farkling</h4>
+      <table className="rules-table">
+        <tbody>
+          {odds.map(({ n, p }) => (
+            <tr key={n}><td>Rolling {n} {n === 1 ? 'die' : 'dice'}</td><td>{formatOdds(p)}</td></tr>
+          ))}
+        </tbody>
+      </table>
       <h4>Winning</h4>
       <p>
         {s.opening > 0 && <>You must bank {s.opening.toLocaleString()}+ points in a single turn to get on the board. </>}
@@ -178,7 +458,7 @@ export default {
   name: 'Farkle',
   tagline: 'Push your luck with six dice',
   icon: '🎲',
-  accent: '#f97316',
+  accent: '#F0743A',
   minPlayers: 2,
   maxPlayers: 12,
   betterIs: 'high',
@@ -215,7 +495,9 @@ export default {
     const v = num(entry.score)
     return v === 0 ? 'Farkle' : `${v.toLocaleString()}`
   },
+  scorePad: { field: 'score', allowNegative: () => false, quickAdds: [50, 100, 500, 1000] },
   EntryFields,
+  HeaderAccent,
   Rules,
 
   computeTotals(game) {

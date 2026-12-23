@@ -1,3 +1,362 @@
 @layer games {
-  /* Owned by W3: Farkle Turn Tracker & bust meter, Dutch Blitz tapper, 3-13 wild badge & rail */
+  /* ---------- shared die / card affordances ---------- */
+
+  .die-wrap, .playing-card-wrap { position: relative; display: inline-flex; }
+  .playing-card-wrap { display: block; }
+  .playing-card-wrap .playing-card { width: 100%; }
+  .die-wrap .die-count, .playing-card-wrap .pc-count {
+    opacity: 1;
+    border: 2px solid var(--sheet);
+    cursor: pointer;
+    padding: 0 4px;
+    z-index: 1;
+    animation: badge-pop var(--dur-spring-bouncy) var(--spring-bouncy) both;
+  }
+  .die-wrap .die-count:hover, .playing-card-wrap .pc-count:hover { background: var(--bad); color: #fff; }
+  @keyframes badge-pop { from { transform: scale(0.3); opacity: 0; } }
+  .die { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .die.die-sm { width: 40px; height: 40px; border-radius: 10px; }
+  .die.die-sm .die-face { grid-template-columns: repeat(3, 5px); grid-template-rows: repeat(3, 5px); gap: 2.5px; }
+  .die.die-sm .pip { width: 5px; height: 5px; }
+
+  /* ---------- Farkle turn tracker ---------- */
+
+  .farkle-entry .entry-main { flex-wrap: wrap; }
+  .turn-tracker {
+    position: relative;
+    display: grid;
+    gap: 12px;
+    margin-top: 10px;
+    padding: 14px;
+    border-radius: var(--r-md);
+    background-color: var(--mat);
+    background-image: var(--grain);
+    border: 1px solid var(--mat-edge);
+    box-shadow: var(--inset-mat);
+  }
+  .turn-tracker.shake { animation: farkle-shake 420ms var(--ease-standard); }
+  @keyframes farkle-shake {
+    15%, 55% { transform: translateX(-7px) rotate(-0.6deg); }
+    35%, 75% { transform: translateX(7px) rotate(0.6deg); }
+  }
+  .turn-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .turn-points { display: grid; gap: 0; }
+  .turn-points-label { font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-faint); }
+  .turn-points-value { font-size: var(--fs-score-xl); font-weight: 780; color: var(--accent); line-height: 1.1; }
+  .hot-streak { display: inline-flex; gap: 1px; font-size: 16px; }
+  .flame { animation: badge-pop var(--dur-spring-bouncy) var(--spring-bouncy) both; }
+
+  .risk-arc { position: relative; display: grid; justify-items: center; flex: none; }
+  .risk-arc svg { overflow: visible; }
+  .risk-track, .risk-fill { fill: none; stroke-width: 7; stroke-linecap: round; }
+  .risk-track { stroke: color-mix(in srgb, var(--ink) 12%, transparent); }
+  .risk-fill { stroke: var(--good); transition: stroke-dashoffset var(--dur-slow) var(--ease-standard), stroke var(--dur-base); }
+  .risk-tense .risk-fill { stroke: var(--warn); }
+  .risk-danger .risk-fill { stroke: var(--bad); }
+  .risk-value {
+    position: absolute;
+    top: 20px;
+    font-size: 17px;
+    font-weight: 780;
+    font-variant-numeric: tabular-nums;
+  }
+  .risk-danger .risk-value { color: var(--bad); }
+  .risk-label { font-size: 11px; color: var(--ink-faint); margin-top: 2px; }
+
+  .dice-left { display: flex; align-items: center; gap: 6px; }
+  .dice-left-pip {
+    width: 16px;
+    height: 16px;
+    border-radius: 5px;
+    border: 1.5px solid var(--line);
+    background: transparent;
+    transition: background-color var(--dur-base), border-color var(--dur-base), transform var(--dur-spring-snappy) var(--spring-snappy);
+  }
+  .dice-left-pip.live { background: var(--accent-2); border-color: var(--accent-2); box-shadow: 0 2px 0 rgb(0 0 0 / 0.3); }
+  .dice-left-label { margin-left: 6px; font-size: 12.5px; color: var(--ink-dim); font-weight: 600; }
+
+  .turn-moment {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+    z-index: 3;
+  }
+  .turn-moment .stamp { font-size: 1.6rem; }
+
+  .keep-trail { list-style: none; margin: 0; padding: 0; display: flex; gap: 6px; flex-wrap: wrap; }
+  .keep-trail li {
+    padding: 2px 9px;
+    border-radius: var(--r-pill);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    animation: badge-pop var(--dur-spring-snappy) var(--spring-snappy) both;
+  }
+  .turn-tracker .turn-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 0;
+  }
+  .turn-tracker .turn-actions .btn { min-height: 46px; }
+  .bank-btn { font-weight: 750; }
+  .farkle-btn { border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+
+  /* ---------- Dutch Blitz tactile counter ---------- */
+
+  .blitz-entry { display: grid; gap: 14px; }
+  .deck-picker { display: flex; gap: 8px; align-items: center; }
+  .deck-swatch {
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    background: var(--deck);
+    box-shadow: inset 0 -3px 0 rgb(0 0 0 / 0.25);
+    transition: transform var(--dur-spring-snappy) var(--spring-snappy), border-color var(--dur-quick);
+  }
+  .deck-swatch:hover { transform: scale(1.1); }
+  .deck-swatch.selected { border-color: var(--ink); transform: scale(1.18); }
+  .blitz-label { display: block; font-size: 12.5px; font-weight: 700; color: var(--ink-dim); margin-bottom: 8px; }
+  .blitz-label small { font-weight: 500; color: var(--ink-faint); }
+  .blitz-dutch, .blitz-pile { display: grid; gap: 8px; }
+  .blitz-counter { display: grid; grid-template-columns: 56px 1fr 56px; gap: 8px; align-items: stretch; }
+  .blitz-plus {
+    position: relative;
+    min-height: 92px;
+    border-radius: var(--r-lg);
+    border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+    background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--accent) 30%, var(--card-2)), var(--card-2));
+    color: var(--ink);
+    box-shadow: var(--hilite), 0 5px 0 color-mix(in srgb, var(--accent) 35%, #000);
+    display: grid;
+    place-items: center;
+    transition: transform var(--dur-instant), box-shadow var(--dur-instant);
+    touch-action: manipulation;
+    user-select: none;
+  }
+  .blitz-plus:active { transform: translateY(4px); box-shadow: var(--hilite), 0 1px 0 color-mix(in srgb, var(--accent) 35%, #000); }
+  .blitz-plus-value { font-size: calc(2.6rem * var(--score-scale)); font-weight: 800; line-height: 1; }
+  .blitz-plus-hint { position: absolute; bottom: 7px; font-size: 11px; font-weight: 700; color: var(--ink-faint); letter-spacing: 0.08em; }
+  .blitz-minus {
+    border-radius: var(--r-md);
+    border: 1px solid var(--line);
+    background: var(--card-2);
+    color: var(--ink-dim);
+    font-weight: 750;
+  }
+  .blitz-five { justify-content: center; height: 100%; border-radius: var(--r-md); }
+  .blitz-rail {
+    display: grid;
+    grid-template-columns: repeat(11, minmax(0, 1fr));
+    gap: 3px;
+    padding: 3px;
+    border-radius: var(--r-sm);
+    background: color-mix(in srgb, var(--table) 60%, var(--card));
+    box-shadow: var(--inset-mat);
+  }
+  .blitz-seg {
+    min-height: 38px;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--ink-dim);
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    transition: background-color var(--dur-quick), color var(--dur-quick), transform var(--dur-spring-snappy) var(--spring-snappy);
+  }
+  .blitz-seg:hover { color: var(--ink); background: var(--card-2); }
+  .blitz-seg.selected { background: var(--accent-2); color: #fff; transform: scale(1.06); }
+  .blitz-seg.zero { color: var(--accent); }
+  .blitz-seg.zero.selected { background: var(--accent); color: var(--on-accent); }
+  .blitz-call { justify-self: start; }
+  .blitz-formula { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+  .blitz-formula .op { color: var(--ink-faint); }
+  .blitz-formula strong { font-size: 1.2em; }
+
+  .pile-counter {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: grid;
+    grid-template-rows: 1fr auto;
+    background: var(--table);
+    animation: backdrop-in var(--dur-base) var(--ease-standard);
+  }
+  .pile-counter-surface {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 8px;
+    border: 0;
+    background:
+      radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 60%),
+      var(--mat);
+    color: var(--ink);
+    touch-action: manipulation;
+    user-select: none;
+  }
+  .pile-counter-who { font-family: var(--font-display); font-size: 1.4rem; color: var(--ink-dim); }
+  .pile-counter-value {
+    font-size: clamp(6rem, 34vw, 12rem);
+    font-weight: 800;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    animation: count-thump var(--dur-spring-snappy) var(--spring-snappy);
+  }
+  @keyframes count-thump { from { transform: scale(1.14); } }
+  .pile-counter-hint { font-size: 14px; color: var(--ink-faint); }
+  .pile-counter-actions {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    padding: 14px 16px calc(16px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line-soft);
+    background: var(--card);
+  }
+
+  /* ---------- 3-13 hand calculator ---------- */
+
+  .hand-calc .card-grid { grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); }
+  .playing-card {
+    background: linear-gradient(180deg, #FFFBF2, #F1E7D6);
+    color: #2A2019;
+    border-color: rgb(42 32 25 / 0.25);
+  }
+  .playing-card .pc-val { color: #76644F; }
+  .playing-card.red { color: #B23A2A; }
+  .playing-card.active { background: linear-gradient(180deg, #FFF6DD, #F6E2B5); border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+  .playing-card.wild {
+    background: linear-gradient(150deg, #F8DE8E, #D9B45A 45%, #B8913A);
+    border-color: #A07C2C;
+    color: #2A1A08;
+  }
+  .playing-card.wild .pc-val { color: #4A3410; font-weight: 800; letter-spacing: 0.08em; }
+  .pc-corner { position: absolute; top: 4px; left: 5px; display: grid; font-size: 10px; font-weight: 800; line-height: 1; }
+  .pc-corner i { font-style: normal; font-size: 9px; }
+  .pc-suit { font-size: 15px; line-height: 1; }
+  .cards-counted { margin: 0; display: grid; font-size: 12.5px; color: var(--ink-faint); text-align: right; }
+  .cards-counted.over { color: var(--warn); font-weight: 600; }
+  .cards-counted small { font-weight: 500; }
+  .wild-note { margin: 0; font-size: 12.5px; color: var(--ink-faint); }
+  .wild-chip {
+    display: inline-block;
+    margin-right: 6px;
+    padding: 1px 8px;
+    border-radius: var(--r-pill);
+    font-weight: 800;
+    color: #2A1A08;
+    background: linear-gradient(150deg, #F8DE8E, #D9B45A);
+  }
+
+  /* ---------- Yacht Dice ---------- */
+
+  .yacht-entry { display: grid; gap: 12px; }
+  .yacht-tray {
+    display: grid;
+    gap: 10px;
+    padding: 12px;
+    border-radius: var(--r-md);
+    background-color: var(--mat);
+    background-image: var(--grain);
+    border: 1px solid var(--mat-edge);
+    box-shadow: var(--inset-mat);
+  }
+  .yacht-slots { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; justify-items: center; }
+  .yacht-die { animation: die-drop var(--dur-spring-bouncy) var(--spring-bouncy) both; }
+  @keyframes die-drop { from { transform: translateY(-14px) rotate(-18deg); opacity: 0; } }
+  .yacht-slot-empty {
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+    border: 1.5px dashed color-mix(in srgb, var(--ink) 25%, transparent);
+  }
+  .yacht-palette { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: center; }
+  .yacht-roll { color: var(--accent); }
+  .yacht-callout { display: grid; place-items: center; }
+  .yacht-options { display: grid; gap: 8px; }
+  .yacht-options-title { margin: 0; font-size: 11.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-faint); }
+  .yacht-option-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .yacht-option-list.compact { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+  .yacht-option {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas: "label score" "hint score";
+    align-items: center;
+    gap: 0 10px;
+    text-align: left;
+    padding: 10px 12px;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--line);
+    background: var(--card-2);
+    color: var(--ink);
+    transition: border-color var(--dur-quick), background-color var(--dur-quick), transform var(--dur-instant);
+  }
+  .yacht-option:active { transform: scale(0.98); }
+  .yacht-option-label { grid-area: label; font-weight: 650; display: inline-flex; align-items: center; gap: 6px; }
+  .yacht-option-hint { grid-area: hint; font-size: 11.5px; color: var(--ink-faint); }
+  .yacht-option-score { grid-area: score; font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+  .yacht-option.top.rank-1 { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); background: color-mix(in srgb, var(--accent) 12%, var(--card-2)); }
+  .yacht-option.top.rank-1 .yacht-option-score { color: var(--accent); }
+  .yacht-option.scratch { color: var(--ink-dim); }
+  .yacht-option.scratch .yacht-option-score { color: var(--ink-faint); }
+  .yacht-option.selected { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+  .yacht-manual { display: grid; gap: 10px; }
+  .yacht-box-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+  .yacht-box-grid .chip { min-height: 34px; padding: 5px 11px; }
+  .yacht-bonus { display: grid; gap: 5px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--card-2); border: 1px solid var(--line-soft); }
+  .yacht-bonus-head { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--ink-dim); }
+  .yacht-bonus-head strong { font-variant-numeric: tabular-nums; color: var(--ink); }
+  .yacht-bonus-bar { height: 6px; border-radius: var(--r-pill); background: var(--line-soft); overflow: hidden; }
+  .yacht-bonus-bar span { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width var(--dur-slow) var(--ease-standard); }
+  .yacht-bonus.earned .yacht-bonus-bar span { background: linear-gradient(90deg, var(--accent), var(--brass)); }
+  .yacht-bonus-note { font-size: 11.5px; color: var(--ink-faint); }
+  .yacht-bonus.earned .yacht-bonus-note { color: var(--brass); font-weight: 700; }
+  .yacht-card { margin-top: 6px; }
+  .yacht-table td { text-align: center; font-variant-numeric: tabular-nums; }
+  .yacht-table .yc-open { color: var(--ink-faint); }
+  .yacht-table .yc-scratch { color: var(--bad); opacity: 0.8; }
+  .yacht-table .yc-filled { color: var(--ink); font-weight: 650; }
+  .yacht-table .yc-bonus { color: var(--brass); font-weight: 750; }
+  .yacht-table .yc-sub th, .yacht-table .yc-sub td { border-top: 1px dashed var(--line); font-size: 12.5px; }
+
+  /* ---------- Any Game (custom) ---------- */
+
+  .custom-setup { display: grid; gap: 10px; }
+  .custom-setup-title { margin: 0; font-size: 11.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-faint); }
+  .preset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+  .preset-card {
+    display: grid;
+    gap: 2px;
+    text-align: left;
+    padding: 11px 12px;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--line);
+    background: var(--card-2);
+    color: var(--ink);
+    transition: border-color var(--dur-quick), transform var(--dur-instant), background-color var(--dur-quick);
+  }
+  .preset-card:hover { border-color: var(--ink-faint); }
+  .preset-card:active { transform: scale(0.98); }
+  .preset-card strong { font-size: 14px; }
+  .preset-card span { font-size: 12px; color: var(--ink-faint); line-height: 1.35; }
+  .preset-card.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--card-2)); }
+  .custom-rules-line { margin: 0; font-size: 13px; color: var(--ink-dim); }
+  .custom-setup .btn { justify-self: start; }
+  .custom-entry { display: grid; gap: 10px; }
+  .quick-adds { display: flex; gap: 6px; flex-wrap: wrap; }
+  .quick-adds .chip { min-height: 36px; font-variant-numeric: tabular-nums; }
+  .entry-note-input { font-size: 14px; padding: 9px 12px; }
+
+  :root[data-motion="reduced"] .turn-tracker.shake { animation: none; }
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion="full"]) .turn-tracker.shake { animation: none; }
+  }
 }

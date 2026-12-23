@@ -1,7 +1,9 @@
 import { useState } from 'react'
+import { ChevronRight, Search } from 'lucide-react'
 import { buildPersonStats } from '../lib/stats.js'
 import { navigate } from '../lib/router.js'
 import PlayerChip from './PlayerChip.jsx'
+import TabBar from './TabBar.jsx'
 
 export function filterPeople(roster = [], query = '') {
   const normalizedQuery = query.trim().toLowerCase()
@@ -14,29 +16,24 @@ function formatRate(rate) {
   return `${Math.round(rate * 100)}%`
 }
 
-export default function People({ roster = [], games = [], onNavigate = navigate }) {
+export default function People({ roster = [], games = [], onNavigate = navigate, onOpenSettings }) {
   const [query, setQuery] = useState('')
   const people = filterPeople(roster, query)
   const liveGames = games.filter((game) => !game.deletedAt)
 
   return (
-    <main className="directory view-page">
-      <header className="view-head">
-        <button type="button" className="icon-btn" onClick={() => onNavigate({ type: 'home' })} aria-label="Back to home">←</button>
+    <main className="directory view-page has-tabbar">
+      <header className="view-head page-head">
         <div>
+          <p className="eyebrow">The regulars</p>
           <h1>People</h1>
           <p className="view-sub">Everyone in the shared scorebook</p>
         </div>
       </header>
 
-      <nav className="page-nav" aria-label="Scorebook pages">
-        <button type="button" className="chip active" onClick={() => onNavigate({ type: 'people' })}>People</button>
-        <button type="button" className="chip" onClick={() => onNavigate({ type: 'leaderboard' })}>Leaderboard</button>
-        <button type="button" className="chip" onClick={() => onNavigate({ type: 'games' })}>Games</button>
-      </nav>
-
       <label className="search-label">
-        <span>Search people</span>
+        <span className="visually-hidden">Search people</span>
+        <Search size={17} aria-hidden="true" className="search-icon" />
         <input
           type="search"
           value={query}
@@ -63,7 +60,8 @@ export default function People({ roster = [], games = [], onNavigate = navigate 
                       {stats.games} game{stats.games === 1 ? '' : 's'} · {stats.wins} win{stats.wins === 1 ? '' : 's'} · {formatRate(stats.winRate)} win rate
                     </span>
                   </span>
-                  <span className="directory-arrow" aria-hidden="true">→</span>
+                  <span className="directory-rate" aria-hidden="true" style={{ '--rate': stats.winRate }} />
+                  <ChevronRight size={18} className="directory-arrow" aria-hidden="true" />
                 </button>
               </li>
             )
@@ -72,6 +70,8 @@ export default function People({ roster = [], games = [], onNavigate = navigate 
       ) : (
         <p className="empty">{query ? 'No people match that search.' : 'No people yet — add someone when you start a game.'}</p>
       )}
+
+      <TabBar active="people" onNavigate={onNavigate} onOpenSettings={onOpenSettings} />
     </main>
   )
 }

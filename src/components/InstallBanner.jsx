@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Smartphone, X } from 'lucide-react'
 import { isIos, isStandalone } from '../lib/useInstallPrompt.js'
 
 const DISMISS_KEY = 'gamescorer.installDismissed'
@@ -17,7 +18,7 @@ export default function InstallBanner({ install }) {
 
   return (
     <div className="install-banner">
-      <span className="install-icon">📲</span>
+      <span className="install-icon" aria-hidden="true"><Smartphone size={20} /></span>
       <div className="install-copy">
         <strong>Add to your home screen</strong>
         <span>
@@ -29,7 +30,7 @@ export default function InstallBanner({ install }) {
       {install.canInstall && (
         <button type="button" className="btn primary" onClick={install.install}>Install</button>
       )}
-      <button type="button" className="icon-btn" onClick={hide} aria-label="Dismiss">✕</button>
+      <button type="button" className="icon-btn" onClick={hide} aria-label="Dismiss"><X size={16} aria-hidden="true" /></button>
     </div>
   )
 }

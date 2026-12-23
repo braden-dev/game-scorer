@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { CloudDownload, Download, HardDrive, ShieldCheck, Upload } from 'lucide-react'
 import Modal from './Modal.jsx'
 import { mergeBackup, parseBackup, shareOrDownloadBackup } from '../lib/backup.js'
 import { isIos, isStandalone } from '../lib/useInstallPrompt.js'
@@ -76,8 +77,9 @@ export default function DataPanel({
   }
 
   return (
-    <Modal title="Data & backup" onClose={onClose}>
+    <Modal title="Data & backup" onClose={onClose} className="data-panel">
       <p className="panel-stat">
+        <HardDrive size={16} aria-hidden="true" />
         <strong>{gameCount}</strong> game{gameCount === 1 ? '' : 's'} ·{' '}
         <strong>{roundCount}</strong> round{roundCount === 1 ? '' : 's'} ·{' '}
         <strong>{state.roster.length}</strong> player{state.roster.length === 1 ? '' : 's'} saved
@@ -90,7 +92,7 @@ export default function DataPanel({
       )}
 
       <div className="data-actions">
-        <button type="button" className="btn primary" onClick={doExport}>Export backup</button>
+        <button type="button" className="btn primary" onClick={doExport}><Download size={17} aria-hidden="true" /> Export backup</button>
         {sync && (
           <button
             type="button"
@@ -99,10 +101,11 @@ export default function DataPanel({
             disabled={!reconciledCloudState}
             title={reconciledCloudState ? undefined : 'Available after the first successful cloud sync'}
           >
+            <CloudDownload size={17} aria-hidden="true" />
             {reconciledCloudState ? 'Export cloud backup' : 'Cloud backup unavailable'}
           </button>
         )}
-        <button type="button" className="btn ghost" onClick={() => fileRef.current?.click()}>Import backup</button>
+        <button type="button" className="btn ghost" onClick={() => fileRef.current?.click()}><Upload size={17} aria-hidden="true" /> Import backup</button>
         <input
           ref={fileRef}
           type="file"
@@ -139,7 +142,7 @@ export default function DataPanel({
         </p>
       )}
 
-      <h4 className="data-head">Keeping your history safe</h4>
+      <h4 className="data-head"><ShieldCheck size={16} aria-hidden="true" /> Keeping your history safe</h4>
       <p className="hint">
         Scores live in this browser's storage. Installing to your home screen is what keeps them
         around long-term — iOS clears storage for sites you haven't opened in 7 days, but exempts

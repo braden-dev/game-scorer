@@ -1,3 +1,207 @@
 @layer components {
-  /* Owned by W1: Home "Tonight's table" resume hero, live table pills, quick start */
+  /* ---------- Home: hero, resume card, quick start, live bar ---------- */
+
+  .home { display: grid; gap: 6px; }
+
+  .hero { padding: 10px 2px 6px; }
+  .hero-row { gap: 10px; }
+  .hero-mark {
+    display: inline-flex;
+    width: 44px;
+    height: 44px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 14px;
+    color: var(--accent);
+    background: radial-gradient(circle at 30% 25%, color-mix(in srgb, var(--accent) 30%, var(--card-2)), var(--card));
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+    box-shadow: var(--hilite), var(--shadow-card);
+    flex: none;
+  }
+  .hero h1 { font-size: clamp(1.7rem, 7vw, 2.15rem); }
+  .hero-greeting { color: var(--ink-dim); margin: 10px 0 0; font-size: 15px; }
+  .sync-line {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 6px 0 0;
+    font-size: 12.5px;
+    color: var(--ink-faint);
+  }
+  .sync-line svg { color: var(--good); flex: none; }
+
+  .hero-list { margin-top: 12px; }
+
+  .resume-hero {
+    position: relative;
+    display: grid;
+    gap: 14px;
+    padding: 16px 16px 18px;
+    border-radius: var(--r-xl);
+    background-color: var(--mat);
+    background-image:
+      radial-gradient(420px 180px at 85% -10%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
+      var(--grain);
+    border: 1px solid var(--mat-edge);
+    box-shadow: var(--inset-mat), var(--shadow-card);
+    overflow: hidden;
+    animation: rise-in var(--dur-spring-gentle) var(--spring-gentle) both;
+  }
+  .resume-hero::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 3px;
+    background: linear-gradient(90deg, var(--accent), var(--brass), transparent);
+  }
+  .resume-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--brass);
+  }
+  .resume-eyebrow svg { animation: live-blink 2.4s ease-in-out infinite; }
+  .resume-body { display: flex; align-items: center; gap: 12px; }
+  .resume-glyph {
+    display: inline-flex;
+    width: 58px;
+    height: 58px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 18px;
+    color: var(--accent);
+    background: color-mix(in srgb, var(--table) 55%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+    flex: none;
+  }
+  .resume-info { display: grid; gap: 2px; min-width: 0; flex: 1; }
+  .resume-title { font-family: var(--font-display); font-size: 1.5rem; font-weight: 650; line-height: 1.1; }
+  .resume-meta { font-size: 13px; color: var(--ink-dim); }
+  .subtle-delete { border-color: transparent; opacity: 0.6; }
+  .subtle-delete:hover:not(:disabled) { opacity: 1; color: var(--bad); }
+
+  .resume-leader {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+    background: color-mix(in srgb, var(--table) 45%, transparent);
+    border: 1px solid color-mix(in srgb, var(--brass) 28%, transparent);
+  }
+  .resume-leader-copy { display: grid; flex: 1; min-width: 0; line-height: 1.25; }
+  .resume-leader-copy small {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--brass);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .resume-leader-copy strong { font-size: 16px; }
+  .resume-leader-copy span { font-size: 13px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+  .resume-leader .sparkline { flex: none; color: var(--accent); }
+  .resume-players { display: flex; }
+  .resume-players { gap: 4px; }
+  .resume-button { width: 100%; }
+
+  /* Quick-start tiles: one per game, accent from data-game */
+  .game-picker { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .game-tile { min-height: 132px; padding: 16px 16px 14px; }
+  .game-tile .tile-icon {
+    width: 50px;
+    height: 50px;
+    justify-content: center;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--accent) 13%, var(--card-2));
+    border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    margin-bottom: 4px;
+  }
+  .tile-go {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    display: inline-flex;
+    width: 28px;
+    height: 28px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    color: var(--ink-faint);
+    border: 1px solid var(--line);
+    transition: color var(--dur-quick), background-color var(--dur-quick), transform var(--dur-spring-snappy) var(--spring-snappy);
+  }
+  .game-tile:hover .tile-go { color: var(--on-accent); background: var(--accent); border-color: var(--accent); transform: rotate(90deg); }
+  .game-tile:nth-child(1) { animation: rise-in var(--dur-spring-gentle) var(--spring-gentle) 40ms both; }
+  .game-tile:nth-child(2) { animation: rise-in var(--dur-spring-gentle) var(--spring-gentle) 80ms both; }
+  .game-tile:nth-child(3) { animation: rise-in var(--dur-spring-gentle) var(--spring-gentle) 120ms both; }
+  .game-tile:nth-child(4) { animation: rise-in var(--dur-spring-gentle) var(--spring-gentle) 160ms both; }
+  .game-tile:nth-child(5) { animation: rise-in var(--dur-spring-gentle) var(--spring-gentle) 200ms both; }
+
+  /* Live bar */
+  .live-bar {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 10px 12px;
+    margin-top: 18px;
+    padding: 14px 16px;
+    border-radius: var(--r-lg);
+    background:
+      linear-gradient(120deg, color-mix(in srgb, var(--accent) 16%, var(--card)), var(--card) 60%);
+    border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--line));
+    box-shadow: var(--hilite);
+  }
+  .live-bar-icon {
+    display: inline-flex;
+    width: 40px;
+    height: 40px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+  .live-bar-icon svg { animation: live-blink 2.4s ease-in-out infinite; }
+  .live-bar-copy { display: grid; line-height: 1.3; }
+  .live-bar-copy strong { font-family: var(--font-display); font-size: 17px; }
+  .live-bar-copy span { font-size: 13px; color: var(--ink-faint); }
+  .live-bar-actions { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
+  .live-pill { flex: 1 1 auto; justify-content: center; min-height: 42px; }
+  .live-pill.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .live-pill.primary:hover:not(:disabled) { color: var(--on-accent); filter: brightness(1.08); }
+
+  .saved-game { animation: rise-in var(--dur-spring-gentle) var(--spring-gentle) both; }
+  .saved-icon {
+    width: 44px;
+    height: 44px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--accent) 12%, var(--card-2));
+  }
+  .saved-spark { flex: none; color: var(--accent); opacity: 0.9; }
+  .saved-players > * + * { margin-left: -5px; }
+  @media (max-width: 440px) {
+    .saved-game .saved-spark { display: none; }
+    .saved-game .saved-players > :nth-child(n + 4) { display: none; }
+  }
+
+  .section-title .link-btn { margin-left: auto; text-transform: none; letter-spacing: 0; }
+
+  @keyframes rise-in { from { opacity: 0; transform: translateY(10px); } }
+  @keyframes live-blink { 50% { opacity: 0.45; } }
+
+  :root[data-motion="reduced"] .resume-eyebrow svg,
+  :root[data-motion="reduced"] .live-bar-icon svg { animation: none; }
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion="full"]) .resume-eyebrow svg,
+    :root:not([data-motion="full"]) .live-bar-icon svg { animation: none; }
+  }
 }
