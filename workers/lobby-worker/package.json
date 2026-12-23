@@ -1,0 +1,20 @@
+{
+  "name": "game-scorer-lobby-worker",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "dry-run": "wrangler deploy --dry-run --outdir dist",
+    "test": "npm run dry-run && node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261217.1",
+    "wrangler": "4.177.0",
+    "ws": "8.23.1"
+  }
+}

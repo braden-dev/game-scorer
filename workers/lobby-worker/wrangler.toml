@@ -1,0 +1,15 @@
+name = "game-scorer-lobby"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
+
+[[durable_objects.bindings]]
+name = "LOBBIES"
+class_name = "GameLobbyDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["GameLobbyDO"]

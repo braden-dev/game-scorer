@@ -10,9 +10,11 @@ export function createCheckpointStore({
   storage = sessionStorage(),
   origin = globalThis.location?.origin ?? 'local',
   base = import.meta.env?.BASE_URL ?? '/',
+  spectatorStore = false,
   now = Date.now,
 } = {}) {
-  const prefix = ['gamescorer.lobby.v1', origin, base].map(encodeURIComponent).join(':')
+  const namespace = spectatorStore ? 'gamescorer.lobby.v1.spectator' : 'gamescorer.lobby.v1'
+  const prefix = [namespace, origin, base].map(encodeURIComponent).join(':')
   const memory = new Map()
   function key(code, ...parts) {
     return [prefix, normalizeLobbyCode(code), ...parts.map(encodeURIComponent)].join(':')

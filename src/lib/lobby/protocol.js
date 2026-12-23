@@ -89,3 +89,35 @@ export function isNewerOrEqual(current, incoming) {
  * connect receives { mode, code, options, resume, checkpoint, onSnapshot, onStatus,
  * onEvent, onResume, onCheckpoint }. onSnapshot is always a member-specific view.
  */
+
+export function createAcknowledgements(timeoutMs = 8000) {
+  const pending = new Map()
+  function settle(id, result) {
+    const request = pending.get(id)
+    if (!request) return
+    clearTimeout(request.timer)
+    pending.delete(id)
+    request.resolve(result)
+  }
+  return {
+    wait(id, send) {
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          settle(id, { ok: false, code: 'timeout', error: 'No response from the table. Reconnect and check the scores.' })
+        }, timeoutMs)
+        pending.set(id, { resolve, timer })
+        Promise.resolve().then(send).catch((error) => settle(id, errorResult(error)))
+      })
+    },
+    settle,
+    clear() {
+      for (const id of pending.keys()) settle(id, { ok: false, code: 'closed', error: 'The table disconnected.' })
+    },
+  }
+}
+
+export function acknowledgement(command, result) {
+  return result.ok
+    ? { id: command.id, ok: true, rev: result.state.room.rev }
+    : { id: command.id, ok: false, code: result.code, error: result.error }
+}
